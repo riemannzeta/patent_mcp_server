@@ -250,11 +250,15 @@ async def test_search_slims_large_attorney_list():
     people = [_practitioner(i) for i in range(400)]
     upstream = _fake_upstream_response(1)
     upstream["patentFileWrapperDataBag"][0]["recordAttorney"] = {
-        "customerNumberCorrespondenceData": [{
+        # Shape verified live 2026-11-30: a dict, firm name in the address.
+        "customerNumberCorrespondenceData": {
             "patronIdentifier": 12345,
-            "organizationStandardName": "BIG FIRM LLP",
-            "powerOfAttorneyAddressBag": [{"cityName": "CHICAGO"}],
-        }],
+            "powerOfAttorneyAddressBag": [{
+                "nameLineOneText": "BIG FIRM LLP",
+                "cityName": "CHICAGO",
+                "addressLineOneText": "1 Main St",
+            }],
+        },
         "powerOfAttorneyBag": people,
         "attorneyBag": people[:3],
     }
@@ -269,9 +273,9 @@ async def test_search_slims_large_attorney_list():
 
     attorney = result["results"][0]["recordAttorney"]
     assert len(json.dumps(result)) < 5_000
-    assert attorney["customerNumberCorrespondenceData"] == [
-        {"patronIdentifier": 12345, "organizationStandardName": "BIG FIRM LLP"}
-    ]
+    assert attorney["customerNumberCorrespondenceData"] == {
+        "patronIdentifier": 12345, "firmName": "BIG FIRM LLP"
+    }
     assert attorney["powerOfAttorneyBagTotal"] == 400
     assert attorney["powerOfAttorneyBag"][0] == {
         "firstName": "First0",

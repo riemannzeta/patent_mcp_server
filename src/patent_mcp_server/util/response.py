@@ -542,7 +542,6 @@ _PRACTITIONER_FIELDS = (
     "firstName", "middleName", "lastName", "nameSuffix", "preferredName",
     "registrationNumber", "registeredPractitionerCategory", "activeIndicator",
 )
-_CORRESPONDENCE_FIELDS = ("patronIdentifier", "organizationStandardName")
 
 
 def _pick(record: Any, fields: Tuple[str, ...]) -> Any:
@@ -551,13 +550,31 @@ def _pick(record: Any, fields: Tuple[str, ...]) -> Any:
     return _drop_empty({f: record.get(f) for f in fields})
 
 
+def _correspondent(record: Any) -> Any:
+    """Customer number and firm name; the firm name is the first address's
+    name lines (e.g. "Harrity & Harrity, LLP"), verified live 2026-11-30."""
+    if not isinstance(record, dict):
+        return record
+    addresses = record.get("powerOfAttorneyAddressBag") or [{}]
+    first = addresses[0] if isinstance(addresses[0], dict) else {}
+    firm = " ".join(
+        str(first[k]).strip()
+        for k in ("nameLineOneText", "nameLineTwoText")
+        if first.get(k)
+    )
+    return _drop_empty({
+        "patronIdentifier": record.get("patronIdentifier"),
+        "firmName": firm,
+    })
+
+
 def slim_record_attorney(
     record_attorney: Any,
     sample: int = Defaults.ODP_SEARCH_ATTORNEY_SAMPLE,
 ) -> Any:
     """Cut a file wrapper's `recordAttorney` down to who and how many.
 
-    Keeps the customer number and firm name, the first ``sample``
+    Keeps the customer number and firm name (``firmName``), the first ``sample``
     practitioners of each bag by name, registration number and category,
     and the bag's full length as ``<bag>Total``. Addresses and phone
     numbers go. odp_get_attorney(app_num) returns the full record.
@@ -568,9 +585,9 @@ def slim_record_attorney(
     slim: Dict[str, Any] = {}
     correspondence = record_attorney.get("customerNumberCorrespondenceData")
     if isinstance(correspondence, list):
-        correspondence = [_pick(c, _CORRESPONDENCE_FIELDS) for c in correspondence]
+        correspondence = [_correspondent(c) for c in correspondence]
     elif isinstance(correspondence, dict):
-        correspondence = _pick(correspondence, _CORRESPONDENCE_FIELDS)
+        correspondence = _correspondent(correspondence)
     if not _is_empty(correspondence):
         slim["customerNumberCorrespondenceData"] = correspondence
 
