@@ -74,6 +74,11 @@ class Defaults:
     # ODP office-action and petition-decision searches refuse a page over
     # 100 with a 400 (verified live 2026-10-14); the tools clamp instead.
     ODP_SEARCH_MAX_LIMIT = 100
+    # Practitioners kept per bag of `recordAttorney` on an
+    # odp_search_applications hit. A large firm's customer number lists
+    # hundreds (one hit carried a 114 KB list, seen 2026-11-16);
+    # odp_get_attorney(app_num) returns all of them.
+    ODP_SEARCH_ATTORNEY_SAMPLE = 5
     # odp_download_document(format="text") pages long papers. 24k
     # characters is ~6k tokens, inside MAX_RESPONSE_TOKENS' default of
     # 8000 with room for the envelope; a typical office action is

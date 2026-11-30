@@ -465,7 +465,10 @@ Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribut
 
 ## Version History
 
-### v1.8.3 (Current)
+### v1.8.4 (Current)
+- **Search hits carry a short attorney list**: `odp_search_applications` passed each hit's `recordAttorney` through whole, and a large firm's customer number lists hundreds of practitioners with their addresses (one hit carried 114 KB, about 28k tokens). Each hit now keeps the customer number and firm name, the first five practitioners of each list by name, registration number and category, and the list totals (`powerOfAttorneyBagTotal`, `attorneyBagTotal`). `odp_get_attorney(app_num)` still returns the full list.
+
+### v1.8.3
 - **Office action paging skips nothing after truncation**: `get_office_action_rejections` pages by dataset rows but returns office actions, so when the token budget dropped actions, `metadata.next_offset` still pointed past their rows and the next page never showed them. It now points at the first row of the first dropped action, and `rows_returned` counts only the rows kept. `get_office_action_citations` had the same gap row for row and gets the same fix.
 
 ### v1.8.2

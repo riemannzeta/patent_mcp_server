@@ -53,7 +53,8 @@ from patent_mcp_server.util.validation import (
 )
 from patent_mcp_server.util.response import (
     ResponseEnvelope, check_and_truncate, estimate_tokens, slim_document,
-    slim_office_action, slim_petition_decision, facet_counts,
+    slim_office_action, slim_petition_decision, slim_odp_search_record,
+    facet_counts,
     group_rejection_rows_with_starts, slim_oa_citation,
 )
 from patent_mcp_server.resources import (
@@ -1486,7 +1487,10 @@ async def odp_search_applications(
         limit: Max results (default: 25)
 
     Returns:
-        Normalized response with matching applications.
+        Normalized response with matching applications. Each hit's
+        recordAttorney keeps the customer number, the first few
+        practitioners and the list totals; odp_get_attorney(app_num)
+        returns the full list.
     """
     clauses: List[str] = []
     _quote = lucene_quote
@@ -1533,13 +1537,16 @@ async def odp_search_applications(
     if is_error(result):
         return result
 
-    # Defensive slice in case upstream returns more than requested.
+    # Defensive slice in case upstream returns more than requested, then
+    # slim each hit's attorney list (hundreds of practitioners for a big
+    # firm's customer number).
     if isinstance(result, dict) and isinstance(
         result.get("patentFileWrapperDataBag"), list
     ):
-        result["patentFileWrapperDataBag"] = (
-            result["patentFileWrapperDataBag"][:limit]
-        )
+        result["patentFileWrapperDataBag"] = [
+            slim_odp_search_record(r)
+            for r in result["patentFileWrapperDataBag"][:limit]
+        ]
 
     return check_and_truncate(ResponseEnvelope.from_odp(result, offset, limit))
 

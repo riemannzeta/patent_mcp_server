@@ -13,7 +13,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from patent_mcp_server.config import config
-from patent_mcp_server.constants import DocumentSections
+from patent_mcp_server.constants import Defaults, DocumentSections
 
 logger = logging.getLogger('response_util')
 
@@ -532,6 +532,71 @@ def slim_document(
 
 def _drop_empty(record: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in record.items() if not _is_empty(v)}
+
+
+# `recordAttorney` on an ODP file-wrapper record names the customer number
+# and lists every practitioner registered under it, twice over
+# (`powerOfAttorneyBag`, `attorneyBag`), each with address and phone bags.
+_PRACTITIONER_BAGS = ("powerOfAttorneyBag", "attorneyBag")
+_PRACTITIONER_FIELDS = (
+    "firstName", "middleName", "lastName", "nameSuffix", "preferredName",
+    "registrationNumber", "registeredPractitionerCategory", "activeIndicator",
+)
+_CORRESPONDENCE_FIELDS = ("patronIdentifier", "organizationStandardName")
+
+
+def _pick(record: Any, fields: Tuple[str, ...]) -> Any:
+    if not isinstance(record, dict):
+        return record
+    return _drop_empty({f: record.get(f) for f in fields})
+
+
+def slim_record_attorney(
+    record_attorney: Any,
+    sample: int = Defaults.ODP_SEARCH_ATTORNEY_SAMPLE,
+) -> Any:
+    """Cut a file wrapper's `recordAttorney` down to who and how many.
+
+    Keeps the customer number and firm name, the first ``sample``
+    practitioners of each bag by name, registration number and category,
+    and the bag's full length as ``<bag>Total``. Addresses and phone
+    numbers go. odp_get_attorney(app_num) returns the full record.
+    """
+    if not isinstance(record_attorney, dict):
+        return record_attorney
+
+    slim: Dict[str, Any] = {}
+    correspondence = record_attorney.get("customerNumberCorrespondenceData")
+    if isinstance(correspondence, list):
+        correspondence = [_pick(c, _CORRESPONDENCE_FIELDS) for c in correspondence]
+    elif isinstance(correspondence, dict):
+        correspondence = _pick(correspondence, _CORRESPONDENCE_FIELDS)
+    if not _is_empty(correspondence):
+        slim["customerNumberCorrespondenceData"] = correspondence
+
+    cut = False
+    for bag in _PRACTITIONER_BAGS:
+        people = record_attorney.get(bag)
+        if not isinstance(people, list) or not people:
+            continue
+        slim[bag] = [_pick(p, _PRACTITIONER_FIELDS) for p in people[:sample]]
+        slim[f"{bag}Total"] = len(people)
+        cut = cut or len(people) > sample
+    if cut:
+        slim["_note"] = (
+            f"Practitioner lists cut to {sample}; "
+            "odp_get_attorney(app_num) returns all of them."
+        )
+    return slim
+
+
+def slim_odp_search_record(record: Any) -> Any:
+    """An odp_search_applications hit with its `recordAttorney` slimmed."""
+    if not isinstance(record, dict) or "recordAttorney" not in record:
+        return record
+    slim = dict(record)
+    slim["recordAttorney"] = slim_record_attorney(record["recordAttorney"])
+    return slim
 
 
 def slim_office_action(record: Dict[str, Any]) -> Dict[str, Any]:

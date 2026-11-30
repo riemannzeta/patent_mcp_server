@@ -6,6 +6,7 @@ Covers:
   (issue #21 — the GET query-string filters were silently dropped upstream).
 """
 
+import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -229,3 +230,59 @@ async def test_no_filters_returns_missing_filter_error():
     assert result.get("error_code") == "MISSING_FILTER"
     # And we must not have called upstream.
     mock_request.assert_not_called()
+
+
+def _practitioner(i: int) -> dict:
+    return {
+        "firstName": f"First{i}",
+        "lastName": f"Last{i}",
+        "registrationNumber": f"{50000 + i}",
+        "registeredPractitionerCategory": "ATTNY",
+        "activeIndicator": "ACTIVE",
+        "attorneyAddressBag": [{"addressLineOneText": "1 Main St " * 10}],
+        "telecommunicationAddressBag": [{"telecommunicationNumber": "555-0100"}],
+    }
+
+
+@pytest.mark.unit
+async def test_search_slims_large_attorney_list():
+    """A big firm's 400-practitioner list is cut to a sample plus totals."""
+    people = [_practitioner(i) for i in range(400)]
+    upstream = _fake_upstream_response(1)
+    upstream["patentFileWrapperDataBag"][0]["recordAttorney"] = {
+        "customerNumberCorrespondenceData": [{
+            "patronIdentifier": 12345,
+            "organizationStandardName": "BIG FIRM LLP",
+            "powerOfAttorneyAddressBag": [{"cityName": "CHICAGO"}],
+        }],
+        "powerOfAttorneyBag": people,
+        "attorneyBag": people[:3],
+    }
+    raw_size = len(json.dumps(upstream))
+    assert raw_size > 100_000
+
+    with patch(
+        "patent_mcp_server.patents.api_client.make_request",
+        new=AsyncMock(return_value=upstream),
+    ):
+        result = await odp_search_applications(query="anything", limit=5)
+
+    attorney = result["results"][0]["recordAttorney"]
+    assert len(json.dumps(result)) < 5_000
+    assert attorney["customerNumberCorrespondenceData"] == [
+        {"patronIdentifier": 12345, "organizationStandardName": "BIG FIRM LLP"}
+    ]
+    assert attorney["powerOfAttorneyBagTotal"] == 400
+    assert attorney["powerOfAttorneyBag"][0] == {
+        "firstName": "First0",
+        "lastName": "Last0",
+        "registrationNumber": "50000",
+        "registeredPractitionerCategory": "ATTNY",
+        "activeIndicator": "ACTIVE",
+    }
+    assert len(attorney["powerOfAttorneyBag"]) == 5
+    assert len(attorney["attorneyBag"]) == 3
+    assert attorney["attorneyBagTotal"] == 3
+    assert "odp_get_attorney" in attorney["_note"]
+    # Fields other than recordAttorney pass through untouched.
+    assert result["results"][0]["eventDataBag"] == [{"event": "e0"}]
