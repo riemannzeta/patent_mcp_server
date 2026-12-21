@@ -75,9 +75,13 @@ class Config:
     MCP_STATELESS: bool = os.getenv("MCP_STATELESS", "true").lower() == "true"
     # Return a single JSON response per request instead of an SSE stream.
     MCP_JSON_RESPONSE: bool = os.getenv("MCP_JSON_RESPONSE", "false").lower() == "true"
+    # Optional static bearer token for streamable-http deployments. Read from
+    # the environment (not a CLI flag) so the secret does not appear in process
+    # listings. When set, HTTP clients must send Authorization: Bearer <token>.
+    MCP_AUTH_TOKEN: Optional[str] = os.getenv("MCP_AUTH_TOKEN") or None
 
     # HTTP Settings
-    USER_AGENT: str = os.getenv("USER_AGENT", "patent-mcp-server/1.8.4")
+    USER_AGENT: str = os.getenv("USER_AGENT", "patent-mcp-server/1.9.0")
     REQUEST_TIMEOUT: float = float(os.getenv("REQUEST_TIMEOUT", "30.0"))
 
     # Rate Limiting & Retry
@@ -123,10 +127,10 @@ class Config:
 
         if not cls.USPTO_API_KEY:
             logger.warning(
-                "USPTO_API_KEY not set. ODP API tools (api.uspto.gov) will return 403. "
+                "USPTO_API_KEY not set. ODP and PTAB tools (api.uspto.gov) will return 403. "
                 "Register at https://data.uspto.gov and visit 'My ODP' to get your API key. "
-                "Note: PTAB and Litigation tools do not require an API key — they are "
-                "unavailable on ODP entirely (see issue #16)."
+                "Note: PPUBS, CPC scheme, trademark search, and trademark assignment tools "
+                "work without an API key; Patent Litigation tools are unavailable on ODP (issue #16)."
             )
 
         if not os.getenv("TSDR_API_KEY"):
@@ -155,12 +159,19 @@ class Config:
             )
 
         if cls.MCP_TRANSPORT == "streamable-http" and cls.MCP_HOST not in LOOPBACK_HOSTS:
-            logger.warning(
-                f"Serving MCP over HTTP on {cls.MCP_HOST}:{cls.MCP_PORT}, which is "
-                "reachable beyond this machine. This server holds your USPTO and "
-                "TSDR API keys and performs no authentication of its own — put it "
-                "behind an authenticating reverse proxy or restrict network access."
-            )
+            if cls.MCP_AUTH_TOKEN:
+                logger.info(
+                    f"Serving MCP over HTTP on {cls.MCP_HOST}:{cls.MCP_PORT} "
+                    "with bearer-token authentication enabled (MCP_AUTH_TOKEN)."
+                )
+            else:
+                logger.warning(
+                    f"Serving MCP over HTTP on {cls.MCP_HOST}:{cls.MCP_PORT}, which is "
+                    "reachable beyond this machine. This server holds your USPTO and "
+                    "TSDR API keys and performs no authentication of its own — set "
+                    "MCP_AUTH_TOKEN, put it behind an authenticating reverse proxy, "
+                    "or restrict network access."
+                )
 
         logger.info(f"Configuration loaded: LOG_LEVEL={cls.LOG_LEVEL}, "
                    f"TIMEOUT={cls.REQUEST_TIMEOUT}s, "

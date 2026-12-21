@@ -220,6 +220,13 @@ class TmSearchClient:
         retry=retry_if_exception_type((httpx2.TimeoutException, httpx2.NetworkError)),
         reraise=True
     )
+    async def _post_with_retry(self, url: str, body: Dict[str, Any]) -> httpx2.Response:
+        return await self.client.post(
+            url,
+            json=body,
+            timeout=config.REQUEST_TIMEOUT
+        )
+
     async def make_request(self, body: Dict[str, Any]) -> Dict[str, Any]:
         """POST a search body to the internal search endpoint.
 
@@ -233,11 +240,7 @@ class TmSearchClient:
         logger.info(f"Making tmsearch request to {url}")
 
         try:
-            response = await self.client.post(
-                url,
-                json=body,
-                timeout=config.REQUEST_TIMEOUT
-            )
+            response = await self._post_with_retry(url, body)
 
             # AWS WAF rejections surface as 403 (blocked) or 202 (challenge)
             if response.status_code in (202, 403):
@@ -288,8 +291,8 @@ class TmSearchClient:
             return error
 
         except (httpx2.TimeoutException, httpx2.NetworkError) as e:
-            logger.warning(f"Network error (will retry): {str(e)}")
-            raise  # Let tenacity handle the retry
+            logger.error(f"Network error after retries: {str(e)}")
+            return ApiError.from_exception(e, f"Request to {url} failed")
 
         except Exception as e:
             logger.error(f"Unexpected error: {str(e)}")

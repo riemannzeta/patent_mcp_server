@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         # The range pyproject.toml declares support for.
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
       - uses: actions/checkout@v7
@@ -41,3 +41,24 @@ jobs:
       # network access and no USPTO API keys.
       - name: Run unit tests
         run: uv run pytest
+
+  lint-and-audit:
+    name: ruff + pip-audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --dev
+
+      - name: Lint with ruff
+        run: uv run ruff check src test
+
+      - name: Audit dependencies with pip-audit
+        run: uv run pip-audit

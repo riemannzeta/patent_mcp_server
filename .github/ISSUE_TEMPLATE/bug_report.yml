@@ -20,6 +20,7 @@ body:
         - ppubs_search_applications
         - ppubs_get_full_document
         - ppubs_get_patent_by_number
+        - ppubs_get_citing_patents
         - ppubs_download_patent_pdf
         - odp_search_applications
         - odp_search_datasets
@@ -32,9 +33,30 @@ body:
         - odp_get_foreign_priority
         - odp_get_transactions
         - odp_get_documents
+        - odp_download_document
+        - odp_search_office_actions
+        - odp_search_petition_decisions
+        - get_office_action_rejections
+        - get_office_action_citations
         - odp_get_dataset
+        - ptab_search_proceedings
+        - ptab_get_proceeding
+        - ptab_get_documents
+        - ptab_search_decisions
+        - ptab_get_decision
+        - ptab_search_appeals
+        - ptab_get_appeal
+        - tsdr_get_trademark_status
+        - tsdr_list_trademark_documents
+        - tsdr_download_trademark_documents
+        - tsdr_get_trademark_image
+        - tm_search_trademarks
+        - tm_get_trademark
+        - tm_search_assignments
         - get_cpc_info
         - get_status_code
+        - get_trademark_class_info
+        - get_trademark_status_code
         - check_api_status
         - Other (specify below)
     validations:
@@ -74,7 +96,7 @@ body:
     attributes:
       label: Constructed request (LOG_LEVEL=DEBUG)
       description: |
-        Re-run with `LOG_LEVEL=DEBUG` and paste the URL and (for POST) the request body the client logged. This is the single highest-value field — it usually pins the bug down immediately.
+        Re-run with `LOG_LEVEL=DEBUG` and paste the URL and (for POST) the request body the client logged (API key headers are automatically redacted). This is the single highest-value field — it usually pins the bug down immediately.
       placeholder: |
         POST https://api.uspto.gov/api/v1/patent/applications/search
         body: {"q": "applicationMetaData.firstApplicantName:\"IBM\"", "pagination": {"offset":0, "limit":5}}
@@ -96,7 +118,7 @@ body:
     attributes:
       label: Version
       description: Output of `pip show patent-mcp-server` or the version you installed.
-      placeholder: "0.9.4"
+      placeholder: "1.9.0"
     validations:
       required: true
 
@@ -106,5 +128,5 @@ body:
       label: Confirmation
       description: ""
       options:
-        - label: I checked the [README](../README.md) and the affected tool is **not** one of the APIs that was decommissioned (PatentsView, PTAB on ODP, Litigation on ODP, Office Actions, Enriched Citations). Decommissioned tools intentionally return `API_UNAVAILABLE`.
+        - label: I checked the [README](../README.md) and the affected tool is **not** one of the legacy decommissioned tools (PatentsView, Patent Litigation, legacy Office Action text/search, Enriched Citations). Legacy tools intentionally return `API_UNAVAILABLE`.
           required: true

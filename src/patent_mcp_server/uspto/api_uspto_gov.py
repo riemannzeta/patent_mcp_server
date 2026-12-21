@@ -91,6 +91,14 @@ class ApiUsptoClient:
 
         return "&".join(query_parts)
 
+    @staticmethod
+    def _is_allowed_redirect_host(hostname: Optional[str]) -> bool:
+        """Allow cross-host download redirects only to USPTO-owned hosts."""
+        if not hostname:
+            return False
+        host = hostname.lower().rstrip(".")
+        return host == "uspto.gov" or host.endswith(".uspto.gov")
+
     @retry(
         stop=stop_after_attempt(config.MAX_RETRIES),
         wait=wait_exponential(
@@ -101,6 +109,46 @@ class ApiUsptoClient:
         retry=retry_if_exception_type((httpx2.TimeoutException, httpx2.NetworkError)),
         reraise=True
     )
+    async def _request_with_retry(
+        self,
+        url: str,
+        method: str,
+        headers: Dict[str, str],
+        data: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        for attempt in range(config.MAX_RETRIES):
+            if method.upper() == HTTPMethods.GET:
+                response = await self.client.get(
+                    url,
+                    headers=headers,
+                    timeout=config.REQUEST_TIMEOUT
+                )
+            else:
+                headers["Content-Type"] = "application/json"
+                response = await self.client.post(
+                    url,
+                    headers=headers,
+                    json=data,
+                    timeout=config.REQUEST_TIMEOUT
+                )
+
+            # api.uspto.gov rate-limits per key; wait and try again
+            # rather than handing a burst of tool calls a 429 each.
+            if response.status_code == 429 and attempt < config.MAX_RETRIES - 1:
+                delay = retry_after_seconds(response, attempt)
+                logger.warning(f"ODP API rate limit (429); retrying in {delay:.0f}s")
+                await asyncio.sleep(delay)
+                continue
+
+            response.raise_for_status()
+            logger.info(f"Request successful: {response.status_code}")
+            return response.json()
+
+        return ApiError.create(
+            message=f"Request to {url} failed after {config.MAX_RETRIES} attempts",
+            status_code=429,
+        )
+
     async def make_request(
         self,
         url: str,
@@ -132,33 +180,7 @@ class ApiUsptoClient:
             )
 
         try:
-            for attempt in range(config.MAX_RETRIES):
-                if method.upper() == HTTPMethods.GET:
-                    response = await self.client.get(
-                        url,
-                        headers=headers,
-                        timeout=config.REQUEST_TIMEOUT
-                    )
-                else:
-                    headers["Content-Type"] = "application/json"
-                    response = await self.client.post(
-                        url,
-                        headers=headers,
-                        json=data,
-                        timeout=config.REQUEST_TIMEOUT
-                    )
-
-                # api.uspto.gov rate-limits per key; wait and try again
-                # rather than handing a burst of tool calls a 429 each.
-                if response.status_code == 429 and attempt < config.MAX_RETRIES - 1:
-                    delay = retry_after_seconds(response, attempt)
-                    logger.warning(f"ODP API rate limit (429); retrying in {delay:.0f}s")
-                    await asyncio.sleep(delay)
-                    continue
-
-                response.raise_for_status()
-                logger.info(f"Request successful: {response.status_code}")
-                return response.json()
+            return await self._request_with_retry(url, method, headers, data)
 
         except httpx2.HTTPStatusError as e:
             status_code = e.response.status_code
@@ -171,15 +193,15 @@ class ApiUsptoClient:
                     response_text=e.response.text,
                     response_json=error_json
                 )
-            except:
+            except (ValueError, TypeError):
                 return ApiError.from_http_error(
                     status_code=status_code,
                     response_text=e.response.text
                 )
 
         except (httpx2.TimeoutException, httpx2.NetworkError) as e:
-            logger.warning(f"Network error (will retry): {str(e)}")
-            raise  # Let tenacity handle the retry
+            logger.error(f"Network error after retries: {str(e)}")
+            return ApiError.from_exception(e, f"Request to {url} failed")
 
         except Exception as e:
             logger.error(f"Unexpected error: {str(e)}")
@@ -194,9 +216,10 @@ class ApiUsptoClient:
 
         ODP answers a document URL with a 302 to a signed
         data-documents.uspto.gov link that is valid for 30 seconds; the
-        client follows it (verified live 2026-09-26). The body is read in
-        chunks and abandoned once it passes ``max_bytes``, since base64 of
-        a multi-megabyte PDF would swamp the MCP response.
+        client follows it without forwarding X-API-KEY to the redirect
+        host (verified live 2026-09-26). The body is read in chunks and
+        abandoned once it passes ``max_bytes``, since base64 of a
+        multi-megabyte PDF would swamp the MCP response.
 
         Args:
             url: Document URL on api.uspto.gov
@@ -206,6 +229,8 @@ class ApiUsptoClient:
             {"success": True, "content_type", "size_bytes", "content"} with
             the base64 body, or an error dictionary
         """
+        current_url = url
+        strip_api_key = False
         headers = {
             "User-Agent": config.USER_AGENT,
             "X-API-KEY": config.USPTO_API_KEY if config.USPTO_API_KEY else ""
@@ -213,8 +238,51 @@ class ApiUsptoClient:
         logger.info(f"Downloading {url}")
 
         try:
-            request = self.client.build_request(HTTPMethods.GET, url, headers=headers)
-            response = await self.client.send(request, stream=True)
+            response = None
+            for _ in range(5):
+                request = self.client.build_request(
+                    HTTPMethods.GET, current_url, headers=headers
+                )
+                if strip_api_key:
+                    # self.client carries X-API-KEY as a default header; remove it
+                    # on the built request so it never leaves api.uspto.gov.
+                    request.headers.pop("x-api-key", None)
+                # Keep custom X-API-KEY off cross-host redirect targets.
+                response = await self.client.send(
+                    request, stream=True, follow_redirects=False
+                )
+                if response.status_code in (301, 302, 303, 307, 308):
+                    location = response.headers.get("location") or response.headers.get("Location")
+                    await response.aclose()
+                    if not location:
+                        return ApiError.create(
+                            message=f"Redirect ({response.status_code}) missing Location header",
+                            status_code=response.status_code,
+                            error_code="INVALID_REDIRECT",
+                        )
+                    next_url = urllib.parse.urljoin(current_url, location)
+                    orig = urllib.parse.urlparse(current_url)
+                    dest = urllib.parse.urlparse(next_url)
+                    if (dest.scheme, dest.netloc) != (orig.scheme, orig.netloc):
+                        if dest.scheme != "https" or not self._is_allowed_redirect_host(dest.hostname):
+                            return ApiError.create(
+                                message=f"Refusing cross-host redirect to {dest.scheme}://{dest.netloc}",
+                                status_code=response.status_code,
+                                error_code="UNSAFE_REDIRECT",
+                            )
+                        strip_api_key = True
+                        headers = {"User-Agent": config.USER_AGENT}
+                    current_url = next_url
+                    response = None
+                    continue
+                break
+            else:
+                return ApiError.create(
+                    message=f"Too many redirects downloading {url}",
+                    error_code="TOO_MANY_REDIRECTS",
+                )
+
+            assert response is not None
             try:
                 if response.status_code >= 400:
                     text = (await response.aread()).decode("utf-8", errors="replace")

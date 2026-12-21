@@ -54,10 +54,8 @@ async def test_check_api_status_reports_ptab_available():
     s = await check_api_status()
     ptab = s["sources"]["ptab"]
     odp = s["sources"]["odp"]
-    # PTAB is an active, key-gated source like ODP. The "status" key is
-    # reserved as the UNAVAILABLE marker, so active sources omit it; PTAB
-    # must mirror the ODP active-source shape rather than carry status.
-    assert "status" not in ptab
-    assert "status" not in odp
+    # PTAB is an active, key-gated source like ODP; both report ACTIVE status.
+    assert ptab["status"] == "ACTIVE"
+    assert odp["status"] == "ACTIVE"
     assert ptab["configured"] == odp["configured"]
     assert "api_key_set" in ptab

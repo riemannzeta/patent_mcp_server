@@ -260,7 +260,7 @@ def test_slim_document_real_sample_fits_budget():
     from pathlib import Path
     from patent_mcp_server.util.response import estimate_tokens
 
-    sample = Path(__file__).resolve().parents[2] / "json" / "patent_9876543_data.json"
+    sample = Path(__file__).resolve().parents[1] / "fixtures" / "patent_9876543_data.json"
     if not sample.exists():
         pytest.skip("sample document not checked out")
     raw = json.loads(sample.read_text())
