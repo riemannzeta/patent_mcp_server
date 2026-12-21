@@ -9,7 +9,7 @@ The legacy assignment-api.uspto.gov XML API was decommissioned with the
 Developer Hub on June 5, 2026, and no ODP endpoint exists for trademark
 assignments; Assignment Center is the live replacement.
 
-  POST {TM_ASSIGNMENT_BASE_URL}/ipas/search/api/v2/public/trademark/exportTradeMarkData
+  POST {TM_ASSIGNMENT_BASE_URL}/ipas/search/api/v3/public/trademark/exportTradeMarkData
   Body: {"searchCriteria": [{"property": "<value>", "searchBy": "<field>"}, ...]}
   Pagination criteria: startRow/endRow (1-based) and rowsNeeded (max 1000).
   Response: [{"searchCriteria": [...], "data": [<records>]}]
@@ -153,13 +153,16 @@ class TmAssignmentClient:
         retry=retry_if_exception_type((httpx2.TimeoutException, httpx2.NetworkError)),
         reraise=True
     )
+    async def _post_with_retry(self, url: str, body: Dict[str, Any]) -> httpx2.Response:
+        return await self.client.post(url, json=body, timeout=config.REQUEST_TIMEOUT)
+
     async def _post(self, url: str, body: Dict[str, Any]) -> Union[httpx2.Response, Dict[str, Any]]:
         """Perform a POST with retry; returns the response or an error dict."""
         try:
-            return await self.client.post(url, json=body, timeout=config.REQUEST_TIMEOUT)
+            return await self._post_with_retry(url, body)
         except (httpx2.TimeoutException, httpx2.NetworkError) as e:
-            logger.warning(f"Network error (will retry): {str(e)}")
-            raise  # Let tenacity handle the retry
+            logger.error(f"Network error after retries: {str(e)}")
+            return ApiError.from_exception(e, f"Request to {url} failed")
         except Exception as e:
             logger.error(f"Request error: {str(e)}")
             return ApiError.from_exception(e, f"Request to {url} failed")

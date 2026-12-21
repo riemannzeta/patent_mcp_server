@@ -49,7 +49,7 @@ It runs locally over stdio for Claude Desktop and Claude Code, or over HTTP as a
 
 ## Prerequisites
 
-- **Python 3.10-3.13** (3.12 recommended); the server builds on the MCP Python SDK 2.x (`mcp>=2,<3`)
+- **Python 3.10-3.14** (3.12 recommended); the server builds on the MCP Python SDK 2.x (`mcp>=2,<3`)
 - **Claude Desktop** (for integration). Other models and MCP clients have not been tested.
 - **[UV](https://docs.astral.sh/uv/)** for Python version and dependency management
 
@@ -172,6 +172,7 @@ MCP_PORT=8000          # Port when serving over HTTP
 MCP_PATH=/mcp          # URL path of the MCP endpoint
 MCP_STATELESS=true     # Keep no per-client state between HTTP requests
 MCP_JSON_RESPONSE=false # Reply with plain JSON instead of an SSE stream
+MCP_AUTH_TOKEN=        # Optional bearer token required on HTTP requests
 
 # HTTP Settings
 REQUEST_TIMEOUT=30.0  # Request timeout in seconds
@@ -237,21 +238,25 @@ endpoint over HTTP, so one deployment can back a whole team rather than
 every person running their own copy with their own API keys:
 
 ```shell
-patent-mcp-server --transport streamable-http --host 0.0.0.0 --port 8000
+MCP_AUTH_TOKEN=replace-with-a-strong-secret \
+  patent-mcp-server --transport streamable-http --host 0.0.0.0 --port 8000
 ```
 
 The endpoint is then at `http://<host>:8000/mcp`. Point an MCP client at
 that URL — in Claude Code:
 
 ```shell
-claude mcp add --transport http patents http://your-host:8000/mcp
+claude mcp add --transport http patents http://your-host:8000/mcp \
+  --header "Authorization: Bearer replace-with-a-strong-secret"
 ```
 
-**This endpoint has no authentication of its own, and it holds your USPTO
-and TSDR API keys.** Anyone who can reach it can spend your USPTO rate
-limits. Bind to `127.0.0.1` (the default) and put an authenticating reverse
-proxy in front of it, or otherwise restrict network access. The server logs
-a warning at startup when it is bound to anything other than loopback.
+**This endpoint holds your USPTO and TSDR API keys.** Anyone who can reach it
+can spend your USPTO rate limits. Either set `MCP_AUTH_TOKEN` (read from the
+environment rather than a CLI flag so it stays out of process listings; every
+HTTP request must then present `Authorization: Bearer <token>`), or bind to
+`127.0.0.1` (the default) behind an authenticating reverse proxy. The server
+logs a warning at startup when bound to a non-loopback address without
+`MCP_AUTH_TOKEN`.
 
 Requests are stateless by default: the server keeps no per-client state
 between them, so it can run behind a load balancer with several replicas
@@ -440,7 +445,7 @@ uv run pytest --cov=patent_mcp_server
 
 Integration tests save each tool's output to `test/test_results/` for inspection. The directory is git-ignored: the files are rewritten on every run and nothing reads them back. Recorded responses that tests depend on belong in `test/fixtures/`.
 
-The unit suite also runs in CI on every push to `main` and every pull request, across Python 3.10–3.13 (`.github/workflows/tests.yml`). Integration tests stay deselected there, so CI needs no API keys.
+The unit suite also runs in CI on every push to `main` and every pull request, across Python 3.10–3.14, alongside `ruff` lint and `pip-audit` (`.github/workflows/tests.yml`). Integration tests stay deselected there, so CI needs no API keys.
 
 ### Development
 
@@ -465,7 +470,25 @@ Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribut
 
 ## Version History
 
-### v1.8.4 (Current)
+### v1.9.0 (Current)
+- **Security hardening**:
+  - `LoggingTransport` now redacts credential and session headers (`X-API-KEY`, `USPTO-API-KEY`, `X-Access-Token`, `Authorization`, `Cookie`, `Set-Cookie`) at `LOG_LEVEL=DEBUG`, keeping debug logs safe to paste into bug reports
+  - ODP and TSDR download/API redirects strip custom API-key headers on cross-host hops and allow redirects only to `https://*.uspto.gov`
+  - Added path/query/date input validation across `ppubs_get_full_document` (`guid`, `source_type`), `odp_get_dataset` (`product_id`), `ptab_search_*` (ISO dates), and `tsdr_download_trademark_documents` (ISO dates + URL-encoded query parameters)
+  - Hardened XML entity/DTD refusal in TSDR document-list parsing and bounded tar member reads in `util/document_text.py`
+  - Optional `MCP_AUTH_TOKEN` environment variable enables constant-time bearer-token authentication on `--transport streamable-http`
+  - Upgraded `filelock` (`>=4.3.0` on Python 3.11+) so `pip-audit` is clean, and added `ruff` + `pip-audit` to CI
+- **Reliability & lifecycle**:
+  - `PpubsClient.download_image` now caps print-job polling (`PRINT_MAX_POLLS`), fails fast on `PrintStatus.FAILED`, enforces `MAX_BINARY_BYTES` via streaming, closes the HTTP stream in `finally`, and refreshes expired sessions on `_request_save`
+  - `TSDRClient._make_binary_request` now streams downloads and aborts early if `Content-Length` or accumulated bytes exceed `MAX_BINARY_BYTES`
+  - Exhausted network/timeout retries across all HTTP clients now return standardized `ApiError` dicts instead of propagating raw exceptions; 429 `Retry-After` handling shares the capped `retry_after_seconds()` helper
+  - Stopped instantiating unused legacy clients at startup and made `cleanup()` close each active client independently
+- **Usefulness & repo hygiene**:
+  - Exposed the package version on `MCPServer` (`initialize` metadata) and in `check_api_status`; added optional `check_api_status(live=True)` connectivity/auth probes and normalized `status` across all sources
+  - Applied `ResponseEnvelope` + `check_and_truncate` consistently across all ODP application and dataset tools
+  - Added Python 3.14 support in packaging and CI; re-enabled pytest warnings; refreshed `.env.example`, `bug_report.yml`, `config.py` warnings, and removed leftover `pdfs/`, `json/`, `setup.py`, and empty test stub directories
+
+### v1.8.4
 - **Search hits carry a short attorney list**: `odp_search_applications` passed each hit's `recordAttorney` through whole, and a large firm's customer number lists hundreds of practitioners with their addresses (one hit carried 114 KB, about 28k tokens). Each hit now keeps the customer number and firm name (`firmName`), the first five practitioners of each list by name, registration number and category, and the list totals (`powerOfAttorneyBagTotal`, `attorneyBagTotal`). `odp_get_attorney(app_num)` still returns the full list.
 
 ### v1.8.3

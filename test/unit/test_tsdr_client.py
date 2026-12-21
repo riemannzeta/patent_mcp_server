@@ -217,14 +217,30 @@ def test_parse_document_list_xml_empty():
 # Binary Request Tests
 # ============================================================================
 
+def _mock_stream_response(status_code=200, chunks=(), headers=None):
+    """Build a streaming MagicMock httpx2.Response."""
+    response = MagicMock(spec=httpx2.Response)
+    response.status_code = status_code
+    response.headers = headers or {}
+
+    async def aiter_bytes():
+        for chunk in chunks:
+            yield chunk
+
+    response.aiter_bytes = aiter_bytes
+    response.aread = AsyncMock(return_value=b"".join(chunks))
+    response.aclose = AsyncMock()
+    return response
+
+
 @pytest.mark.unit
 async def test_download_case_documents_returns_base64(tsdr_client):
     """PDF bundle is returned base64-encoded with the PPUBS envelope shape."""
-    with patch.object(tsdr_client, "_get", new_callable=AsyncMock) as m:
-        m.return_value = _mock_response(
-            200, content=MOCK_TSDR_PDF_BYTES,
-            headers={"content-type": "application/pdf"}
-        )
+    resp = _mock_stream_response(
+        200, chunks=[MOCK_TSDR_PDF_BYTES],
+        headers={"content-type": "application/pdf"}
+    )
+    with patch.object(tsdr_client, "_stream_get", new_callable=AsyncMock, return_value=resp) as m:
         result = await tsdr_client.download_case_documents("78787878")
 
     assert result["success"] is True
@@ -232,6 +248,7 @@ async def test_download_case_documents_returns_base64(tsdr_client):
     assert result["content_type"] == "application/pdf"
     assert result["size_bytes"] == len(MOCK_TSDR_PDF_BYTES)
     assert base64.b64decode(result["content"]) == MOCK_TSDR_PDF_BYTES
+    resp.aclose.assert_awaited_once()
 
     called_url = m.call_args[0][0]
     assert "/casedocs/bundle.pdf?sn=78787878" in called_url
@@ -240,11 +257,11 @@ async def test_download_case_documents_returns_base64(tsdr_client):
 @pytest.mark.unit
 async def test_download_case_documents_with_filters(tsdr_client):
     """Document type and date filters appear in the query string."""
-    with patch.object(tsdr_client, "_get", new_callable=AsyncMock) as m:
-        m.return_value = _mock_response(
-            200, content=MOCK_TSDR_PDF_BYTES,
-            headers={"content-type": "application/pdf"}
-        )
+    resp = _mock_stream_response(
+        200, chunks=[MOCK_TSDR_PDF_BYTES],
+        headers={"content-type": "application/pdf"}
+    )
+    with patch.object(tsdr_client, "_stream_get", new_callable=AsyncMock, return_value=resp) as m:
         await tsdr_client.download_case_documents(
             "78787878", document_type="OOA",
             date_from="2020-01-01", date_to="2020-12-31"
@@ -259,16 +276,17 @@ async def test_download_case_documents_with_filters(tsdr_client):
 @pytest.mark.unit
 async def test_get_mark_image_returns_base64(tsdr_client):
     """Mark image is returned base64-encoded with content type passthrough."""
-    with patch.object(tsdr_client, "_get", new_callable=AsyncMock) as m:
-        m.return_value = _mock_response(
-            200, content=MOCK_TSDR_IMAGE_BYTES,
-            headers={"content-type": "image/png"}
-        )
+    resp = _mock_stream_response(
+        200, chunks=[MOCK_TSDR_IMAGE_BYTES],
+        headers={"content-type": "image/png"}
+    )
+    with patch.object(tsdr_client, "_stream_get", new_callable=AsyncMock, return_value=resp) as m:
         result = await tsdr_client.get_mark_image("78787878")
 
     assert result["success"] is True
     assert result["content_type"] == "image/png"
     assert base64.b64decode(result["content"]) == MOCK_TSDR_IMAGE_BYTES
+    resp.aclose.assert_awaited_once()
 
     called_url = m.call_args[0][0]
     assert called_url.endswith("/rawImage/78787878")
@@ -276,28 +294,45 @@ async def test_get_mark_image_returns_base64(tsdr_client):
 
 @pytest.mark.unit
 async def test_binary_request_size_guard(tsdr_client):
-    """Oversized bundles are rejected with filter guidance, not base64'd."""
-    huge = b"%PDF" + b"\x00" * (TrademarkDefaults.MAX_BINARY_BYTES + 1)
-    with patch.object(tsdr_client, "_get", new_callable=AsyncMock) as m:
-        m.return_value = _mock_response(
-            200, content=huge, headers={"content-type": "application/pdf"}
-        )
+    """Oversized bundles abort while streaming and return filter guidance."""
+    half = b"\x00" * (TrademarkDefaults.MAX_BINARY_BYTES // 2 + 10)
+    resp = _mock_stream_response(
+        200, chunks=[half, half, b"never-read"], headers={"content-type": "application/pdf"}
+    )
+    with patch.object(tsdr_client, "_stream_get", new_callable=AsyncMock, return_value=resp):
         result = await tsdr_client.download_case_documents("78787878")
 
     assert result["error"] is True
     assert result["error_code"] == "RESPONSE_TOO_LARGE"
     assert "tsdr_list_trademark_documents" in result["message"]
+    resp.aclose.assert_awaited_once()
+
+
+@pytest.mark.unit
+async def test_binary_request_refuses_declared_oversize_content_length(tsdr_client):
+    """Oversized Content-Length aborts before streaming chunks."""
+    resp = _mock_stream_response(
+        200, chunks=[b"x"],
+        headers={"content-length": str(TrademarkDefaults.MAX_BINARY_BYTES + 1)},
+    )
+    with patch.object(tsdr_client, "_stream_get", new_callable=AsyncMock, return_value=resp):
+        result = await tsdr_client.download_case_documents("78787878")
+
+    assert result["error"] is True
+    assert result["error_code"] == "RESPONSE_TOO_LARGE"
+    resp.aclose.assert_awaited_once()
 
 
 @pytest.mark.unit
 async def test_binary_request_http_error(tsdr_client):
     """Binary request error returns an ApiError dict."""
-    with patch.object(tsdr_client, "_get", new_callable=AsyncMock) as m:
-        m.return_value = _mock_response(404, content=b"Not found")
+    resp = _mock_stream_response(404, chunks=[b"Not found"])
+    with patch.object(tsdr_client, "_stream_get", new_callable=AsyncMock, return_value=resp):
         result = await tsdr_client.get_mark_image("00000000")
 
     assert result["error"] is True
     assert result["status_code"] == 404
+    resp.aclose.assert_awaited_once()
 
 
 # ============================================================================

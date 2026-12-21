@@ -399,6 +399,21 @@ async def test_request_save_success(ppubs_client):
         mock_post.assert_called_once()
 
 
+def _streaming_pdf_response(status_code: int, chunks, headers=None):
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.headers = headers or {}
+
+    async def aiter_bytes():
+        for chunk in chunks:
+            yield chunk
+
+    resp.aiter_bytes = aiter_bytes
+    resp.aread = AsyncMock(return_value=b"".join(chunks))
+    resp.aclose = AsyncMock()
+    return resp
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_download_image_success(ppubs_client):
@@ -422,9 +437,7 @@ async def test_download_image_success(ppubs_client):
                     import base64
                     pdf_bytes = base64.b64decode(MOCK_PDF_CONTENT)
 
-                    pdf_response = MagicMock()
-                    pdf_response.status_code = 200
-                    pdf_response.aread = AsyncMock(return_value=pdf_bytes)
+                    pdf_response = _streaming_pdf_response(200, [pdf_bytes])
                     mock_send.return_value = pdf_response
 
                     mock_build.return_value = MagicMock()
@@ -439,6 +452,8 @@ async def test_download_image_success(ppubs_client):
                     assert result.get("success") is True
                     assert "content" in result
                     assert result["content_type"] == "application/pdf"
+                    assert result["size_bytes"] == len(pdf_bytes)
+                    pdf_response.aclose.assert_awaited_once()
 
 
 @pytest.mark.unit
@@ -461,9 +476,7 @@ async def test_download_image_uses_current_save_endpoint(ppubs_client):
                     status_response.json.return_value = MOCK_PDF_STATUS_COMPLETED
                     mock_post.return_value = status_response
 
-                    pdf_response = MagicMock()
-                    pdf_response.status_code = 200
-                    pdf_response.aread = AsyncMock(return_value=b"%PDF-fake")
+                    pdf_response = _streaming_pdf_response(200, [b"%PDF-fake"])
                     mock_send.return_value = pdf_response
                     mock_build.return_value = MagicMock()
 
@@ -475,6 +488,7 @@ async def test_download_image_uses_current_save_endpoint(ppubs_client):
                     pdf_name = MOCK_PDF_STATUS_COMPLETED[0]["pdfName"]
                     assert download_url.endswith(f"/api/print/save/{pdf_name}")
                     assert "/api/internal/" not in download_url
+                    pdf_response.aclose.assert_awaited_once()
 
 
 # ============================================================================

@@ -154,20 +154,34 @@ def is_error(response: Dict[str, Any]) -> bool:
     return response.get("error", False) is True
 
 
-def retry_after_seconds(response: Any, attempt: int) -> float:
+def retry_after_seconds(
+    response: Any,
+    attempt: int,
+    header_names: tuple[str, ...] = ("retry-after", "x-rate-limit-retry-after-seconds"),
+) -> float:
     """How long to wait before retrying a 429 (Too Many Requests).
 
-    Honors a numeric Retry-After header, capped at RETRY_MAX_WAIT; otherwise
-    backs off exponentially from RETRY_MIN_WAIT. api.uspto.gov rate-limits
-    per key, so a burst of tool calls (or the integration suite) trips it.
+    Honors a numeric Retry-After (or PPUBS x-rate-limit-retry-after-seconds)
+    header, capped at RETRY_MAX_WAIT; otherwise backs off exponentially from
+    RETRY_MIN_WAIT. api.uspto.gov rate-limits per key, so a burst of tool
+    calls (or the integration suite) trips it.
     """
     header = None
     headers = getattr(response, "headers", None)
     if headers is not None:
-        try:
-            header = headers.get("retry-after")
-        except Exception:
-            header = None
+        for name in header_names:
+            try:
+                header = headers.get(name)
+                if header is None:
+                    # Handle plain-dict mocks with mixed-case keys (e.g. "Retry-After")
+                    for k, v in headers.items():
+                        if str(k).lower() == name:
+                            header = v
+                            break
+            except Exception:
+                header = None
+            if header is not None:
+                break
     if header is not None and str(header).strip().isdigit():
         return min(float(header), float(config.RETRY_MAX_WAIT))
     return float(min(config.RETRY_MIN_WAIT * (2 ** attempt), config.RETRY_MAX_WAIT))

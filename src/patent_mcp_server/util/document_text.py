@@ -132,6 +132,27 @@ def _render(segments: List[Tuple[str, Optional[str]]]) -> str:
     return _SPACES.sub(" ", "".join(out)).strip()
 
 
+def has_xml_entities(xml_data: bytes | str) -> bool:
+    """Return True if XML declares entities or an internal DTD subset.
+
+    Older patent papers name an external DTD (<!DOCTYPE ... SYSTEM ...>),
+    which Python's expat does not fetch. Entity declarations and internal
+    DTD subsets are refused to rule out entity-expansion attacks without
+    a dependency on defusedxml.
+    """
+    if isinstance(xml_data, str):
+        raw = xml_data.encode("utf-8", errors="replace")
+    else:
+        raw = xml_data
+        # Normalize UTF-16 payloads so ASCII markers still match.
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            try:
+                raw = raw.decode("utf-16").encode("utf-8", errors="replace")
+            except UnicodeDecodeError:
+                pass
+    return b"<!ENTITY" in raw or _INTERNAL_SUBSET.search(raw) is not None
+
+
 def xml_to_text(xml_bytes: bytes) -> str:
     """Body text of one file-wrapper XML paper, paragraphs separated by
     blank lines. Claim deletions come out as ~~text~~ and insertions as
@@ -140,11 +161,7 @@ def xml_to_text(xml_bytes: bytes) -> str:
     Raises:
         DocumentTextError: If the XML is malformed or declares a DTD
     """
-    # Older claim papers name an external DTD (<!DOCTYPE us-patent-application
-    # SYSTEM "PATI-v1.0.3-2011-06-23.dtd">), which expat does not fetch.
-    # Entity declarations are another matter: refusing them rules out
-    # entity-expansion attacks without a dependency on defusedxml.
-    if b"<!ENTITY" in xml_bytes or _INTERNAL_SUBSET.search(xml_bytes[:4096]):
+    if has_xml_entities(xml_bytes):
         raise DocumentTextError("XML declares entities; refusing to parse it")
     try:
         root = ET.fromstring(xml_bytes)
@@ -174,7 +191,12 @@ def xml_from_archive(archive: bytes) -> Tuple[str, bytes]:
                 handle = tar.extractfile(member)
                 if handle is None:
                     continue
-                return member.name.rsplit("/", 1)[-1], handle.read()
+                data = handle.read(MAX_XML_BYTES + 1)
+                if len(data) > MAX_XML_BYTES:
+                    raise DocumentTextError(
+                        f"XML member exceeds {MAX_XML_BYTES:,} bytes; too large"
+                    )
+                return member.name.rsplit("/", 1)[-1], data
     except tarfile.TarError as e:
         raise DocumentTextError(f"Download is not a tar archive: {e}") from e
     raise DocumentTextError("Archive holds no XML file")

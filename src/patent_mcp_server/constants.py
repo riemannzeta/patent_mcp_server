@@ -89,6 +89,8 @@ class Defaults:
     MAX_RETRIES = 3
     SESSION_EXPIRY_MINUTES = 30
     RATE_LIMIT_RETRY_DELAY = 5
+    # Cap PPUBS PDF print-job status polls so a stalled job cannot hang forever.
+    PRINT_MAX_POLLS = 60
 
 
 class CpcDefaults:

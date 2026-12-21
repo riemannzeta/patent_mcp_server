@@ -86,6 +86,24 @@ class OfficeActionClient:
         retry=retry_if_exception_type((httpx2.TimeoutException, httpx2.NetworkError)),
         reraise=True
     )
+    async def _post_with_retry(
+        self,
+        url: str,
+        headers: Dict[str, str],
+        form: Dict[str, str],
+    ) -> Any:
+        for attempt in range(config.MAX_RETRIES):
+            response = await self.client.post(url, headers=headers, data=form)
+            # api.uspto.gov rate-limits per key; wait and try again.
+            if response.status_code == 429 and attempt < config.MAX_RETRIES - 1:
+                delay = retry_after_seconds(response, attempt)
+                logger.warning(f"ODP API rate limit (429); retrying in {delay:.0f}s")
+                await asyncio.sleep(delay)
+                continue
+            response.raise_for_status()
+            return response.json()
+        return {}
+
     async def search_records(
         self,
         dataset: str,
@@ -111,17 +129,7 @@ class OfficeActionClient:
         logger.info(f"POST {url} criteria={criteria!r} start={start} rows={rows}")
 
         try:
-            for attempt in range(config.MAX_RETRIES):
-                response = await self.client.post(url, headers=headers, data=form)
-                # api.uspto.gov rate-limits per key; wait and try again.
-                if response.status_code == 429 and attempt < config.MAX_RETRIES - 1:
-                    delay = retry_after_seconds(response, attempt)
-                    logger.warning(f"ODP API rate limit (429); retrying in {delay:.0f}s")
-                    await asyncio.sleep(delay)
-                    continue
-                response.raise_for_status()
-                break
-            payload = response.json()
+            payload = await self._post_with_retry(url, headers, form)
 
         except httpx2.HTTPStatusError as e:
             status_code = e.response.status_code
@@ -139,8 +147,8 @@ class OfficeActionClient:
                 )
 
         except (httpx2.TimeoutException, httpx2.NetworkError) as e:
-            logger.warning(f"Network error (will retry): {str(e)}")
-            raise
+            logger.error(f"Network error after retries: {str(e)}")
+            return ApiError.from_exception(e, "Office action dataset request failed")
 
         except Exception as e:
             logger.error(f"Unexpected error: {str(e)}")

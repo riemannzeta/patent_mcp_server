@@ -121,6 +121,9 @@ class SearchQueryInput(BaseModel):
         return v
 
 
+_SAFE_PATH_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
 class GuidInput(BaseModel):
     """Validation model for document GUIDs."""
 
@@ -130,10 +133,14 @@ class GuidInput(BaseModel):
     @field_validator('guid')
     @classmethod
     def validate_guid(cls, v: str) -> str:
-        """Validate GUID format."""
+        """Validate GUID format and reject path-traversal characters."""
         v = v.strip()
         if not v:
             raise ValueError("GUID cannot be empty")
+        if ".." in v or not _SAFE_PATH_ID_RE.match(v):
+            raise ValueError(
+                "GUID must contain only letters, digits, hyphens, underscores, or dots (no path separators)"
+            )
         return v
 
     @field_validator('source_type')
@@ -257,3 +264,31 @@ def validate_iso_date(value: str) -> str:
     if not _ISO_DATE_RE.match(value):
         raise ValueError(f"Invalid date {value!r}: use YYYY-MM-DD")
     return value
+
+
+def validate_guid(guid: str, source_type: str) -> tuple[str, str]:
+    """Validate a PPUBS document GUID and source type.
+
+    Raises:
+        ValueError: If guid contains path-traversal characters or source_type is invalid
+    """
+    try:
+        validated = GuidInput(guid=guid, source_type=source_type)
+        return validated.guid, validated.source_type
+    except Exception as e:
+        raise ValueError(f"Invalid document identifier: {str(e)}")
+
+
+def validate_product_id(product_id: str) -> str:
+    """Validate an ODP bulk dataset product identifier for URL path safety.
+
+    Raises:
+        ValueError: If product_id is empty or contains path separators / traversal
+    """
+    cleaned = str(product_id).strip()
+    if not cleaned or ".." in cleaned or not _SAFE_PATH_ID_RE.match(cleaned):
+        raise ValueError(
+            f"Invalid product_id {product_id!r}: must contain only letters, digits, "
+            "hyphens, underscores, or dots"
+        )
+    return cleaned

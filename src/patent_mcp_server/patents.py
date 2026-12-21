@@ -5,14 +5,12 @@ This file provides a Model Context Protocol (MCP) server that exposes tools for 
 with multiple USPTO patent and trademark data APIs:
 
 1. ppubs.uspto.gov - Full text patent documents, PDF downloads, and advanced search
-2. api.uspto.gov - Metadata, continuity information, transactions, and assignments
+2. api.uspto.gov - Metadata, continuity, transactions, assignments, office actions, petitions, and claim-level rejections/citations
 3. PTAB API v3 - Patent Trial and Appeal Board proceedings and decisions
 4. tsdrapi.uspto.gov - Trademark status, prosecution documents, and mark images (TSDR)
 5. tmsearch.uspto.gov - Full-text trademark search (internal API, TESS replacement)
 6. assignmentcenter.uspto.gov - Trademark assignment (ownership transfer) records
 7. PatentsView API - UNAVAILABLE (shut down March 2026; data migrated to ODP bulk datasets)
-8. Office Action citation/rejection APIs - UNAVAILABLE (decommissioned early 2026);
-   office action and petition decision search run on api.uspto.gov
 
 The server speaks stdio by default, for Claude Code/Cursor integration, and
 can also serve the MCP endpoint over streamable HTTP for remote deployments
@@ -20,20 +18,26 @@ can also serve the MCP endpoint over streamable HTTP for remote deployments
 state is kept between requests, so it can run behind a load balancer with
 several workers and no session affinity.
 
-Version: 1.1.1
+Version: 1.9.0
 """
 import argparse
+import asyncio
 import base64
+import hmac
+from importlib.metadata import PackageNotFoundError, version as pkg_version
 import json
 import logging
 import re
 import sys
+import urllib.parse
 from typing import Annotated, Any, Dict, List, Optional, Union
 
 import anyio
+from mcp.server.auth.provider import AccessToken
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
-from pydantic import Field, ValidationError
+from pydantic import AnyHttpUrl, Field, ValidationError
 
 from patent_mcp_server.config import config, LOOPBACK_HOSTS, VALID_TRANSPORTS
 from patent_mcp_server.constants import (
@@ -49,7 +53,7 @@ from patent_mcp_server.util.document_text import (
 from patent_mcp_server.util.validation import (
     validate_patent_number, validate_app_number,
     validate_serial_number, validate_registration_number,
-    validate_iso_date, lucene_quote,
+    validate_iso_date, validate_guid, validate_product_id, lucene_quote,
 )
 from patent_mcp_server.util.response import (
     ResponseEnvelope, check_and_truncate, estimate_tokens, slim_document,
@@ -77,12 +81,50 @@ from patent_mcp_server.uspto.cpc_scheme_client import CpcSchemeClient, normalize
 from patent_mcp_server.uspto.office_action_client import (
     OfficeActionClient, REJECTIONS, CITATIONS,
 )
-from patent_mcp_server.uspto.enriched_citation_client import EnrichedCitationClient
-from patent_mcp_server.patentsview.patentsview_client import PatentsViewClient
+
+
+def _get_server_version() -> str:
+    """Resolve the installed package version for MCPServer initialize metadata."""
+    try:
+        return pkg_version("patent-mcp-server")
+    except PackageNotFoundError:
+        if "/" in config.USER_AGENT:
+            return config.USER_AGENT.rsplit("/", 1)[-1]
+        return "0.0.0"
+
+
+class _StaticTokenVerifier:
+    """Constant-time bearer token verifier for optional MCP_AUTH_TOKEN HTTP auth."""
+
+    def __init__(self, expected_token: str) -> None:
+        self._expected = expected_token
+
+    async def verify_token(self, token: str) -> Optional[AccessToken]:
+        if hmac.compare_digest(token, self._expected):
+            return AccessToken(token=token, client_id="static-token", scopes=[])
+        return None
+
+
+def configure_http_auth(token: Optional[str]) -> None:
+    """Enable or disable bearer-token authentication on the HTTP MCP server."""
+    if token:
+        mcp._token_verifier = _StaticTokenVerifier(token)
+        mcp.settings.auth = AuthSettings(
+            issuer_url=AnyHttpUrl("http://localhost"),
+            resource_server_url=None,
+            validate_token_resource=False,
+        )
+    else:
+        mcp._token_verifier = None
+        mcp.settings.auth = None
+
+
+_SERVER_VERSION = _get_server_version()
 
 # Initialize the MCP server
 mcp = MCPServer(
     "uspto_patent_tools",
+    version=_SERVER_VERSION,
     instructions=(
         "Tools for researching US patents AND US federal trademarks. "
         "Patents: full-text search and PDFs (ppubs_*), file-wrapper "
@@ -96,6 +138,7 @@ mcp = MCPServer(
         "sources are configured and available."
     ),
 )
+configure_http_auth(config.MCP_AUTH_TOKEN)
 
 # Every tool here reads from USPTO and writes nothing, so clients that honor
 # annotations (Claude Desktop, Claude Code) can run them without a
@@ -141,15 +184,11 @@ logger = logging.getLogger('uspto_patent_mcp')
 # Validate configuration
 config.validate()
 
-# Create client instances for each USPTO API
+# Create client instances for each active USPTO API
 ppubs_client = PpubsClient()
 api_client = ApiUsptoClient()
 ptab_client = PTABClient()
 office_action_client = OfficeActionClient()
-enriched_citation_client = EnrichedCitationClient()
-
-# Create PatentsView client
-patentsview_client = PatentsViewClient()
 
 # Create trademark clients
 tsdr_client = TSDRClient()
@@ -161,7 +200,7 @@ cpc_scheme_client = CpcSchemeClient()
 
 
 async def cleanup():
-    """Close every USPTO HTTP client.
+    """Close every USPTO HTTP client independently.
 
     Runs once when the server stops, inside the same event loop the clients
     were used on, from serve(). It is deliberately not a server lifespan:
@@ -170,20 +209,26 @@ async def cleanup():
     the lifespan once, but serve()'s finally already covers both transports.
     """
     logger.info("Shutting down USPTO Patent MCP server, cleaning up resources...")
-    try:
-        await ppubs_client.close()
-        await api_client.close()
-        await ptab_client.close()
-        await office_action_client.close()
-        await enriched_citation_client.close()
-        await patentsview_client.close()
-        await tsdr_client.close()
-        await tmsearch_client.close()
-        await tm_assignment_client.close()
-        await cpc_scheme_client.close()
+    clients = (
+        ("ppubs_client", ppubs_client),
+        ("api_client", api_client),
+        ("ptab_client", ptab_client),
+        ("office_action_client", office_action_client),
+        ("tsdr_client", tsdr_client),
+        ("tmsearch_client", tmsearch_client),
+        ("tm_assignment_client", tm_assignment_client),
+        ("cpc_scheme_client", cpc_scheme_client),
+    )
+    had_error = False
+    for name, client in clients:
+        try:
+            await client.close()
+        except Exception as e:
+            had_error = True
+            logger.error(f"Error closing {name}: {str(e)}")
+    if not had_error:
         logger.info("Cleanup completed successfully")
-    except Exception as e:
-        logger.error(f"Error during cleanup: {str(e)}")
+
 
 
 # =====================================================================
@@ -516,33 +561,98 @@ async def _search_patent_by_number(patent_number: str) -> Dict[str, Any]:
 # Diagnostic Tools
 # =====================================================================
 
+async def _probe_source(name: str) -> Dict[str, Any]:
+    """Run a lightweight connectivity/auth check for one active data source."""
+    if name == "ppubs":
+        session = await ppubs_client.get_session()
+        return {"ok": bool(session), "detail": "session established" if session else "could not establish PPUBS session"}
+    if name == "odp":
+        if not config.USPTO_API_KEY:
+            return {"ok": False, "detail": "USPTO_API_KEY not set"}
+        res = await api_client.make_request(
+            f"{config.API_BASE_URL}/api/v1/datasets/products/search?rows=1"
+        )
+        if is_error(res):
+            out: Dict[str, Any] = {"ok": False, "status_code": res.get("status_code"), "detail": res.get("message", "")[:200]}
+            if res.get("status_code") in (401, 403):
+                out["hint"] = "Check USPTO_API_KEY and confirm your data.uspto.gov customer profile is complete."
+            return out
+        return {"ok": True, "detail": "authenticated"}
+    if name == "ptab":
+        if not config.USPTO_API_KEY:
+            return {"ok": False, "detail": "USPTO_API_KEY not set"}
+        res = await ptab_client.search_proceedings(limit=1)
+        if is_error(res):
+            return {"ok": False, "status_code": res.get("status_code"), "detail": res.get("message", "")[:200]}
+        return {"ok": True, "detail": "authenticated"}
+    if name == "tsdr":
+        if not config.TSDR_API_KEY:
+            return {"ok": False, "detail": "TSDR_API_KEY not set"}
+        res = await tsdr_client.get_case_status(serial_number="78787878")
+        if is_error(res):
+            out = {"ok": False, "status_code": res.get("status_code"), "detail": res.get("message", "")[:200]}
+            if res.get("hint"):
+                out["hint"] = res["hint"]
+            return out
+        return {"ok": True, "detail": "authenticated"}
+    if name == "cpc_scheme":
+        res = await cpc_scheme_client.lookup("G06N")
+        if is_error(res):
+            return {"ok": False, "detail": res.get("message", "")[:200]}
+        return {"ok": True, "detail": "reachable"}
+    if name == "tmsearch":
+        res = await tmsearch_client.search(mark_text="uspto", limit=1)
+        if is_error(res):
+            out = {"ok": False, "status_code": res.get("status_code"), "detail": res.get("message", "")[:200]}
+            if res.get("hint"):
+                out["hint"] = res["hint"]
+            return out
+        return {"ok": True, "detail": "reachable"}
+    if name == "tm_assignments":
+        res = await tm_assignment_client.search_assignments(serial_number="78787878", limit=1)
+        if is_error(res):
+            return {"ok": False, "status_code": res.get("status_code"), "detail": res.get("message", "")[:200]}
+        return {"ok": True, "detail": "reachable"}
+    return {"ok": False, "detail": f"unknown probe {name}"}
+
+
 @tool()
-async def check_api_status() -> Dict[str, Any]:
+async def check_api_status(live: bool = False) -> Dict[str, Any]:
     """Check status and availability of all patent and trademark data sources.
 
     USE THIS TOOL WHEN: You encounter errors or want to verify which APIs
-    are available and properly configured before starting research.
+    are available and properly configured before starting research. Pass
+    live=True to actively ping each configured backend and verify API keys
+    (e.g., to diagnose ODP 401/403 customer-profile issues or TSDR key mixups).
+
+    Args:
+        live: When True, make a lightweight live request to each active
+            backend to verify connectivity and API-key validity (default:
+            False, configuration summary only, no network calls).
 
     Returns status of each data source including:
     - Configuration status (API keys, credentials)
-    - Connection availability
-    - Rate limit information where available
+    - Active/unavailable status
+    - Optional live connectivity check results when live=True
     """
     status = {
         "odp": {
             "name": "USPTO Open Data Portal",
             "configured": bool(config.USPTO_API_KEY),
             "api_key_set": bool(config.USPTO_API_KEY),
+            "status": "ACTIVE",
         },
         "ppubs": {
             "name": "Patent Public Search",
             "configured": True,
             "requires_auth": False,
+            "status": "ACTIVE",
         },
         "cpc_scheme": {
             "name": "CPC scheme pages (www.uspto.gov classification)",
             "configured": True,
             "requires_auth": False,
+            "status": "ACTIVE",
             "note": (
                 "Group-level CPC titles for get_cpc_info come from the static "
                 "scheme page per subclass at "
@@ -554,6 +664,7 @@ async def check_api_status() -> Dict[str, Any]:
             "name": "PTAB Trial API",
             "configured": bool(config.USPTO_API_KEY),
             "api_key_set": bool(config.USPTO_API_KEY),
+            "status": "ACTIVE",
             "note": (
                 "PTAB Trial/Appeal data via USPTO ODP v3.0 (api.uspto.gov). "
                 "Requires USPTO_API_KEY."
@@ -610,6 +721,7 @@ async def check_api_status() -> Dict[str, Any]:
             "name": "Trademark Status and Document Retrieval (TSDR)",
             "configured": bool(config.TSDR_API_KEY),
             "api_key_set": bool(config.TSDR_API_KEY),
+            "status": "ACTIVE",
             "note": (
                 "Official trademark status/document API at tsdrapi.uspto.gov. "
                 "Requires a TSDR-specific API key sent as the USPTO-API-KEY "
@@ -623,6 +735,7 @@ async def check_api_status() -> Dict[str, Any]:
             "name": "Trademark Search (tmsearch.uspto.gov)",
             "configured": True,
             "requires_auth": False,
+            "status": "ACTIVE",
             "note": (
                 "Undocumented internal API behind the USPTO trademark search "
                 "web app (TESS replacement) — same risk profile as PPUBS; "
@@ -636,10 +749,11 @@ async def check_api_status() -> Dict[str, Any]:
             "name": "Trademark Assignment Search (Assignment Center)",
             "configured": True,
             "requires_auth": False,
+            "status": "ACTIVE",
             "note": (
                 "USPTO Assignment Center public API at "
                 "assignmentcenter.uspto.gov — no API key required. Verified "
-                "live 2026-06-10. Replaced the legacy assignment-api.uspto.gov "
+                "live 2026-09-26 (v3). Replaced the legacy assignment-api.uspto.gov "
                 "XML API, which was decommissioned June 5, 2026."
             ),
         },
@@ -668,8 +782,21 @@ async def check_api_status() -> Dict[str, Any]:
         },
     }
 
+    if live:
+        probe_names = ("odp", "ppubs", "cpc_scheme", "ptab", "tsdr", "tmsearch", "tm_assignments")
+        probe_results = await asyncio.gather(
+            *(_probe_source(name) for name in probe_names),
+            return_exceptions=True,
+        )
+        for name, probe in zip(probe_names, probe_results, strict=True):
+            if isinstance(probe, Exception):
+                status[name]["live_check"] = {"ok": False, "detail": str(probe)}
+            else:
+                status[name]["live_check"] = probe
+
     return {
         "success": True,
+        "version": _SERVER_VERSION,
         "sources": status,
         "legacy_tools": {
             "registered": config.ENABLE_LEGACY_TOOLS,
@@ -908,6 +1035,10 @@ async def ppubs_get_full_document(
         Document with the requested sections. Empty fields and search
         highlight fields are dropped.
     """
+    try:
+        guid, source_type = validate_guid(str(guid), str(source_type))
+    except ValueError as e:
+        return ApiError.validation_error(str(e), "guid")
     if error := _validate_sections(sections):
         return error
 
@@ -1083,7 +1214,7 @@ async def odp_get_application(app_num: str) -> Dict[str, Any]:
     if is_error(result):
         return result
 
-    return ResponseEnvelope.from_odp(result)
+    return check_and_truncate(ResponseEnvelope.from_odp(result))
 
 
 @tool()
@@ -1107,7 +1238,7 @@ async def odp_get_application_metadata(app_num: str) -> Dict[str, Any]:
     if is_error(result):
         return result
 
-    return ResponseEnvelope.from_odp(result)
+    return check_and_truncate(ResponseEnvelope.from_odp(result))
 
 
 @tool()
@@ -1134,7 +1265,7 @@ async def odp_get_continuity(app_num: str) -> Dict[str, Any]:
     if is_error(result):
         return result
 
-    return ResponseEnvelope.from_odp(result)
+    return check_and_truncate(ResponseEnvelope.from_odp(result))
 
 
 @tool()
@@ -1153,7 +1284,12 @@ async def odp_get_assignment(app_num: str) -> Dict[str, Any]:
         return ApiError.validation_error(str(e), "app_num")
 
     url = f"{config.API_BASE_URL}/api/v1/patent/applications/{app_num}/assignment"
-    return await api_client.make_request(url)
+    result = await api_client.make_request(url)
+
+    if is_error(result):
+        return result
+
+    return check_and_truncate(ResponseEnvelope.from_odp(result))
 
 
 @tool()
@@ -1172,7 +1308,12 @@ async def odp_get_adjustment(app_num: str) -> Dict[str, Any]:
         return ApiError.validation_error(str(e), "app_num")
 
     url = f"{config.API_BASE_URL}/api/v1/patent/applications/{app_num}/adjustment"
-    return await api_client.make_request(url)
+    result = await api_client.make_request(url)
+
+    if is_error(result):
+        return result
+
+    return check_and_truncate(ResponseEnvelope.from_odp(result))
 
 
 @tool()
@@ -1188,7 +1329,12 @@ async def odp_get_attorney(app_num: str) -> Dict[str, Any]:
         return ApiError.validation_error(str(e), "app_num")
 
     url = f"{config.API_BASE_URL}/api/v1/patent/applications/{app_num}/attorney"
-    return await api_client.make_request(url)
+    result = await api_client.make_request(url)
+
+    if is_error(result):
+        return result
+
+    return check_and_truncate(ResponseEnvelope.from_odp(result))
 
 
 @tool()
@@ -1207,7 +1353,12 @@ async def odp_get_foreign_priority(app_num: str) -> Dict[str, Any]:
         return ApiError.validation_error(str(e), "app_num")
 
     url = f"{config.API_BASE_URL}/api/v1/patent/applications/{app_num}/foreign-priority"
-    return await api_client.make_request(url)
+    result = await api_client.make_request(url)
+
+    if is_error(result):
+        return result
+
+    return check_and_truncate(ResponseEnvelope.from_odp(result))
 
 
 @tool()
@@ -1962,7 +2113,10 @@ async def odp_search_datasets(
     query_string = api_client.build_query_string(params)
     url = f"{config.API_BASE_URL}/api/v1/datasets/products/search?{query_string}"
 
-    return await api_client.make_request(url)
+    result = await api_client.make_request(url)
+    if is_error(result):
+        return result
+    return check_and_truncate(result)
 
 
 @tool()
@@ -1972,8 +2126,16 @@ async def odp_get_dataset(product_id: str) -> Dict[str, Any]:
     Args:
         product_id: Dataset product identifier
     """
-    url = f"{config.API_BASE_URL}/api/v1/datasets/products/{product_id}"
-    return await api_client.make_request(url)
+    try:
+        product_id = validate_product_id(str(product_id))
+    except ValueError as e:
+        return ApiError.validation_error(str(e), "product_id")
+
+    url = f"{config.API_BASE_URL}/api/v1/datasets/products/{urllib.parse.quote(product_id, safe='')}"
+    result = await api_client.make_request(url)
+    if is_error(result):
+        return result
+    return check_and_truncate(result)
 
 
 # =====================================================================
@@ -2017,6 +2179,14 @@ async def ptab_search_proceedings(
     Returns:
         Normalized response with matching proceedings.
     """
+    try:
+        if filing_date_from:
+            filing_date_from = validate_iso_date(filing_date_from)
+        if filing_date_to:
+            filing_date_to = validate_iso_date(filing_date_to)
+    except ValueError as e:
+        return ApiError.validation_error(str(e), "filing_date")
+
     result = await ptab_client.search_proceedings(
         query=query, trial_type=trial_type, patent_number=patent_number,
         party_name=party_name, filing_date_from=filing_date_from,
@@ -2091,6 +2261,14 @@ async def ptab_search_decisions(
         offset: Starting position (default: 0)
         limit: Max results (default: 25)
     """
+    try:
+        if decision_date_from:
+            decision_date_from = validate_iso_date(decision_date_from)
+        if decision_date_to:
+            decision_date_to = validate_iso_date(decision_date_to)
+    except ValueError as e:
+        return ApiError.validation_error(str(e), "decision_date")
+
     result = await ptab_client.search_decisions(
         query=query, decision_type=decision_type,
         proceeding_number=proceeding_number, patent_number=patent_number,
@@ -2136,6 +2314,14 @@ async def ptab_search_appeals(
         offset: Starting position (default: 0)
         limit: Max results (default: 25)
     """
+    try:
+        if decision_date_from:
+            decision_date_from = validate_iso_date(decision_date_from)
+        if decision_date_to:
+            decision_date_to = validate_iso_date(decision_date_to)
+    except ValueError as e:
+        return ApiError.validation_error(str(e), "decision_date")
+
     result = await ptab_client.search_appeals(
         query=query, application_number=application_number,
         patent_number=patent_number,
@@ -2273,6 +2459,14 @@ async def tsdr_download_trademark_documents(
         serial_number = validate_serial_number(str(serial_number))
     except ValueError as e:
         return ApiError.validation_error(str(e), "serial_number")
+
+    try:
+        if date_from:
+            date_from = validate_iso_date(date_from)
+        if date_to:
+            date_to = validate_iso_date(date_to)
+    except ValueError as e:
+        return ApiError.validation_error(str(e), "date")
 
     return await tsdr_client.download_case_documents(
         serial_number=serial_number,
@@ -3633,6 +3827,7 @@ async def serve(transport: str, http: Optional[Dict[str, Any]] = None) -> None:
     """
     try:
         if transport == "streamable-http":
+            configure_http_auth(config.MCP_AUTH_TOKEN)
             await mcp.run_streamable_http_async(**(http or {}))
         else:
             await mcp.run_stdio_async()
@@ -3650,11 +3845,14 @@ def main():
             f"Starting USPTO Patent & Trademark MCP server on "
             f"http://{args.host}:{args.port}{args.path} ({mode})"
         )
-        if args.host not in LOOPBACK_HOSTS:
+        if config.MCP_AUTH_TOKEN:
+            logger.info("HTTP bearer-token authentication enabled (MCP_AUTH_TOKEN).")
+        elif args.host not in LOOPBACK_HOSTS:
             logger.warning(
                 "This endpoint is reachable beyond this machine and performs "
                 "no authentication of its own. It holds your USPTO and TSDR "
-                "API keys — put it behind an authenticating reverse proxy."
+                "API keys — set MCP_AUTH_TOKEN or put it behind an "
+                "authenticating reverse proxy."
             )
     else:
         logger.info("Starting USPTO Patent & Trademark MCP server with stdio transport")

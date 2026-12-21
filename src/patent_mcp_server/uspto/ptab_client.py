@@ -189,6 +189,25 @@ class PTABClient:
         retry=retry_if_exception_type((httpx2.TimeoutException, httpx2.NetworkError)),
         reraise=True
     )
+    async def _get_with_retry(
+        self,
+        url: str,
+        params: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        for attempt in range(config.MAX_RETRIES):
+            response = await self.client.get(url, params=params)
+            if response.status_code == 429 and attempt < config.MAX_RETRIES - 1:
+                delay = retry_after_seconds(response, attempt)
+                logger.warning(f"PTAB API rate limit (429); retrying in {delay:.0f}s")
+                await asyncio.sleep(delay)
+                continue
+            response.raise_for_status()
+            return response.json()
+        return ApiError.create(
+            message=f"PTAB API request to {url} failed after {config.MAX_RETRIES} attempts",
+            status_code=429,
+        )
+
     async def _make_request(
         self,
         path: str,
@@ -211,15 +230,7 @@ class PTABClient:
         logger.info(f"Making GET request to {url}")
 
         try:
-            for attempt in range(config.MAX_RETRIES):
-                response = await self.client.get(url, params=params)
-                if response.status_code == 429 and attempt < config.MAX_RETRIES - 1:
-                    delay = retry_after_seconds(response, attempt)
-                    logger.warning(f"PTAB API rate limit (429); retrying in {delay:.0f}s")
-                    await asyncio.sleep(delay)
-                    continue
-                response.raise_for_status()
-                return response.json()
+            return await self._get_with_retry(url, params)
 
         except httpx2.HTTPStatusError as e:
             status_code = e.response.status_code
@@ -239,8 +250,8 @@ class PTABClient:
                 )
 
         except (httpx2.TimeoutException, httpx2.NetworkError) as e:
-            logger.warning(f"Network error (will retry): {str(e)}")
-            raise
+            logger.error(f"Network error after retries: {str(e)}")
+            return ApiError.from_exception(e, "PTAB API request failed")
 
         except Exception as e:
             logger.error(f"Unexpected error: {str(e)}")

@@ -5,25 +5,25 @@ This module provides tools for accessing the USPTO Public Search API at ppubs.us
 which provides full text patent documents, patent PDFs, and advanced search capabilities.
 """
 
-import os
+import asyncio
+import base64
 import copy
 import json
-import asyncio
-from typing import Any, Optional, Dict, List, Union
-from datetime import datetime, timedelta
-import httpx2
 import logging
+import urllib.parse
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any, Optional, Dict, List, Union
+import httpx2
 from tenacity import (
     retry,
     stop_after_attempt,
     wait_exponential,
     retry_if_exception_type,
-    RetryError
 )
 
 from patent_mcp_server.util.logging import LoggingTransport
-from patent_mcp_server.util.errors import ApiError
+from patent_mcp_server.util.errors import ApiError, retry_after_seconds
 from patent_mcp_server.config import config
 from patent_mcp_server.constants import (
     Sources, Fields, PrintStatus, HTTPMethods, Defaults
@@ -212,6 +212,36 @@ class PpubsClient:
         retry=retry_if_exception_type((httpx2.TimeoutException, httpx2.NetworkError)),
         reraise=True
     )
+    async def _request_with_retry(self, method: str, url: str, **kwargs) -> httpx2.Response:
+        # Capture the token this attempt is signed with, so that if it is
+        # rejected we only refresh when nobody else already has.
+        token = self.access_token
+        response = await self.client.request(
+            method, url, **self._with_auth(kwargs, token)
+        )
+
+        # Handle 403 (Session expired)
+        if response.status_code == 403:
+            logger.info("Session expired, refreshing")
+            await self._refresh_session(stale_token=token)
+            response = await self.client.request(
+                method, url, **self._with_auth(kwargs, self.access_token)
+            )
+
+        # Handle rate limiting
+        if response.status_code == 429:
+            wait_time = retry_after_seconds(response, 0)
+            logger.info(f"Rate limited, waiting {wait_time:.0f} seconds")
+            await asyncio.sleep(wait_time)
+            response = await self.client.request(
+                method, url, **self._with_auth(kwargs, self.access_token)
+            )
+
+        # Log response body for debugging
+        logger.debug(f"Response body for {method} {url}: {response.text}")
+
+        return response
+
     async def make_request(self, method: str, url: str, **kwargs) -> Union[httpx2.Response, Dict[str, Any]]:
         """Make a request with automatic retry for session expiration and network errors.
 
@@ -224,43 +254,11 @@ class PpubsClient:
             httpx2.Response object or error dictionary
         """
         try:
-            # Capture the token this attempt is signed with, so that if it is
-            # rejected we only refresh when nobody else already has.
-            token = self.access_token
-            response = await self.client.request(
-                method, url, **self._with_auth(kwargs, token)
-            )
-
-            # Handle 403 (Session expired)
-            if response.status_code == 403:
-                logger.info("Session expired, refreshing")
-                await self._refresh_session(stale_token=token)
-                response = await self.client.request(
-                    method, url, **self._with_auth(kwargs, self.access_token)
-                )
-
-            # Handle rate limiting
-            if response.status_code == 429:
-                wait_time = int(
-                    response.headers.get(
-                        "x-rate-limit-retry-after-seconds",
-                        Defaults.RATE_LIMIT_RETRY_DELAY
-                    )
-                ) + 1
-                logger.info(f"Rate limited, waiting {wait_time} seconds")
-                await asyncio.sleep(wait_time)
-                response = await self.client.request(
-                    method, url, **self._with_auth(kwargs, self.access_token)
-                )
-
-            # Log response body for debugging
-            logger.debug(f"Response body for {method} {url}: {response.text}")
-
-            return response
+            return await self._request_with_retry(method, url, **kwargs)
 
         except (httpx2.TimeoutException, httpx2.NetworkError) as e:
-            logger.warning(f"Network error (will retry): {str(e)}")
-            raise  # Let tenacity handle the retry
+            logger.error(f"Network error after retries: {str(e)}")
+            return ApiError.from_exception(e, f"Request to {url} failed")
         except Exception as e:
             logger.error(f"Request error: {str(e)}")
             return ApiError.from_exception(e, f"Request to {url} failed")
@@ -381,7 +379,7 @@ class PpubsClient:
 
         logger.info(f"Getting document: {guid}")
 
-        url = f"{config.PPUBS_BASE_URL}/api/patents/highlight/{guid}"
+        url = f"{config.PPUBS_BASE_URL}/api/patents/highlight/{urllib.parse.quote(guid, safe='')}"
         params = {
             "queryId": 1,
             "source": source_type,
@@ -434,32 +432,59 @@ class PpubsClient:
             for i in range(1, page_count + 1)
         ]
 
+        token = self.access_token
+        payload = {
+            "caseId": case_id,
+            "pageKeys": page_keys,
+            "patentGuid": guid,
+            "saveOrPrint": "save",
+            "source": document_type,
+        }
         response = await self.client.post(
             f"{config.PPUBS_BASE_URL}/api/print/imageviewer",
-            json={
-                "caseId": case_id,
-                "pageKeys": page_keys,
-                "patentGuid": guid,
-                "saveOrPrint": "save",
-                "source": document_type,
-            },
+            json=payload,
             headers=self._auth_headers(),
         )
 
-        if response.status_code == 500:
+        if response.status_code == 403:
+            logger.info("Session expired during PDF save request, refreshing")
+            await self._refresh_session(stale_token=token)
+            payload["caseId"] = self.case_id
+            response = await self.client.post(
+                f"{config.PPUBS_BASE_URL}/api/print/imageviewer",
+                json=payload,
+                headers=self._auth_headers(),
+            )
+
+        if response.status_code != 200:
             return ApiError.create(
                 message=response.text,
-                status_code=500
+                status_code=response.status_code
             )
 
         return response.text  # This is the print job ID
+
+    @staticmethod
+    def _pdf_too_large(size: int, max_bytes: int) -> Dict[str, Any]:
+        return ApiError.create(
+            message=(
+                f"Patent PDF is {size:,} bytes (over the {max_bytes:,}-byte "
+                "limit for base64 responses). Use ppubs_get_patent_by_number "
+                "for full text, or download the PDF directly from ppubs.uspto.gov."
+            ),
+            status_code=413,
+            error_code="RESPONSE_TOO_LARGE",
+            details={"size_bytes": size, "max_bytes": max_bytes},
+        )
 
     async def download_image(
         self,
         guid: str,
         image_location: str,
         page_count: int,
-        document_type: str
+        document_type: str,
+        max_bytes: int = Defaults.MAX_BINARY_BYTES,
+        max_polls: int = Defaults.PRINT_MAX_POLLS,
     ) -> Dict[str, Any]:
         """Download a patent document as PDF.
 
@@ -468,6 +493,8 @@ class PpubsClient:
             image_location: Path to document images
             page_count: Number of pages
             document_type: Document type
+            max_bytes: Largest PDF payload to return (default: 4 MB)
+            max_polls: Maximum print-job status polls before timing out
 
         Returns:
             Dictionary with PDF content (base64) or error
@@ -484,8 +511,9 @@ class PpubsClient:
             if isinstance(print_job_id, dict) and print_job_id.get(Fields.ERROR, False):
                 return print_job_id
 
-            # Poll for completion
-            while True:
+            # Poll for completion with a hard upper bound so stalled jobs cannot hang forever.
+            print_data = None
+            for _ in range(max_polls):
                 logger.info(f"Checking print job status: {print_job_id}")
                 response = await self.client.post(
                     f"{config.PPUBS_BASE_URL}/api/print/print-process",
@@ -500,41 +528,72 @@ class PpubsClient:
                     )
 
                 print_data = response.json()
+                if not isinstance(print_data, list) or not print_data or not isinstance(print_data[0], dict):
+                    return ApiError.create(
+                        message="Unexpected response format from PPUBS print-process",
+                        error_code="PRINT_FAILED",
+                    )
 
-                if print_data[0]["printStatus"] == PrintStatus.COMPLETED:
+                status = print_data[0].get("printStatus")
+                if status == PrintStatus.COMPLETED:
                     break
+                if status == PrintStatus.FAILED:
+                    return ApiError.create(
+                        message=f"PPUBS print job {print_job_id} failed",
+                        error_code="PRINT_FAILED",
+                    )
 
                 await asyncio.sleep(Defaults.RETRY_DELAY)
+            else:
+                return ApiError.create(
+                    message=f"Timed out waiting for PPUBS print job {print_job_id} after {max_polls} polls",
+                    error_code="PRINT_TIMEOUT",
+                )
 
             # Get the PDF name
             pdf_name = print_data[0]["pdfName"]
+            safe_pdf_name = urllib.parse.quote(str(pdf_name), safe="")
 
-            # Download the PDF
+            # Download the PDF via streaming so oversized files are aborted early
+            # and the response stream is always closed.
             logger.info(f"Downloading PDF: {pdf_name}")
             request = self.client.build_request(
                 HTTPMethods.GET,
-                f"{config.PPUBS_BASE_URL}/api/print/save/{pdf_name}",
+                f"{config.PPUBS_BASE_URL}/api/print/save/{safe_pdf_name}",
                 headers=self._auth_headers(),
             )
 
             response = await self.client.send(request, stream=True)
+            try:
+                if response.status_code != 200:
+                    return ApiError.create(
+                        message="Failed to download PDF",
+                        status_code=response.status_code
+                    )
 
-            if response.status_code != 200:
-                return ApiError.create(
-                    message="Failed to download PDF",
-                    status_code=response.status_code
-                )
+                declared = response.headers.get("content-length") if hasattr(response, "headers") and response.headers else None
+                if declared and str(declared).isdigit() and int(declared) > max_bytes:
+                    return self._pdf_too_large(int(declared), max_bytes)
 
-            # Return the PDF as base64
-            content = await response.aread()
-            import base64
+                chunks: List[bytes] = []
+                size = 0
+                async for chunk in response.aiter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        return self._pdf_too_large(size, max_bytes)
+                    chunks.append(chunk)
+            finally:
+                await response.aclose()
+
+            content = b"".join(chunks)
             b64_content = base64.b64encode(content).decode('utf-8')
 
             return {
                 "success": True,
                 "filename": f"{guid}.pdf",
                 "content_type": "application/pdf",
-                "content": b64_content
+                "size_bytes": len(content),
+                "content": b64_content,
             }
 
         except Exception as e:
