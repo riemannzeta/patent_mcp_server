@@ -26,36 +26,26 @@ In order:
 2. **Identify the root cause.** Don't pattern-match a fix to surface symptoms. If a query parameter is being ignored, find *why* — wrong default, dropped param, upstream API requiring a different shape, etc.
 3. **Write a unit test that fails before the fix and passes after.** This is the contract that prevents regression.
 4. **Make the smallest fix that addresses the root cause.** Don't refactor adjacent code in the same PR unless it's necessary for the fix.
-5. **Run the full test suite.** `uv run pytest` — must be 100% green.
-6. **Bump the version** if the change is user-visible. Patch in both `pyproject.toml` and `config.py:USER_AGENT`.
+5. **Run the full test suite and lint.** `uv run pytest` must be 100% green, and `uv run ruff check src test` clean. CI runs both, plus `pip-audit`, on Python 3.11–3.14, and `main` requires those checks to pass before a PR can merge.
+6. **Bump the version** if the change is user-visible: both `pyproject.toml` and `config.py:USER_AGENT`, plus a version-history entry in `README.md`.
 7. **Update docstrings.** The `Args:` and `USE THIS TOOL WHEN:` sections in tool definitions are surfaced to other LLMs as the tool's interface — they matter as much as the code.
 
 Branch name convention for agent-authored PRs: `claude/<slug>`, `aider/<slug>`, etc. — any prefix that identifies the agent is fine.
 
-## Project layout cheat sheet
+## Project layout
 
-```
-src/patent_mcp_server/
-├── patents.py              # MCP tool definitions (the public surface)
-├── config.py               # Env-var-driven config; bump USER_AGENT here on release
-├── uspto/
-│   ├── ppubs_uspto_gov.py  # Patent Public Search client (PPUBS)
-│   └── api_uspto_gov.py    # Open Data Portal client (ODP)
-├── util/{errors,response,validation,logging}.py
-└── json/search_query.json  # PPUBS request template
-test/unit/                  # Network-free, run by default
-test/test_*.py              # Integration tests (live USPTO calls), opt-in via -m integration
-```
+The full module tree, with one line per client, is under **Project Structure** in [`CLAUDE.md`](CLAUDE.md); it is kept there only, so the two files can't drift apart. In short: `patents.py` holds every tool definition, `uspto/` holds one client per USPTO backend, `util/` holds shared helpers, `test/unit/` runs by default without network access, and `test/test_*.py` are live integration tests, opt-in via `-m integration`.
 
 ## Conventions in one screen
 
 - **Tool naming**: `ppubs_*`, `odp_*`, `ptab_*`, `tsdr_*`, `tm_*`, `patentsview_*` (legacy).
 - **Registration**: active tools use `@tool()` (adds read-only annotations); tools for shut-down APIs use `@legacy_tool()` (registered only under `ENABLE_LEGACY_TOOLS`). Never a bare `@mcp.tool()`.
-- **Parameters**: `query` not `q`; `app_num`; `patent_number`; `offset` + `limit`.
+- **Parameters**: `query` not `q`; `app_num`; `patent_number`; `serial_number` and `registration_number` for trademarks; `offset` + `limit`.
 - **Error returns**: `{"error": True, "message": ..., "error_code": ...}` — build via `ApiError.create()`.
 - **Decommissioned APIs** return `error_code="API_UNAVAILABLE"` with a `workaround` field pointing at the active replacement.
 - **Everything is async.** Tool functions are `async def`; clients use `async with`.
 - **No new dependencies** without a clear reason.
+- **GitHub Actions** are named by commit SHA with the version in a trailing comment (`@<sha> # v7`), so Dependabot can update them. Pin any new step the same way.
 
 ## What not to do
 
