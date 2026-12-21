@@ -6,11 +6,15 @@ request body each tool builds and the slimmed results it returns.
 """
 
 import copy
+from datetime import date
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from patent_mcp_server import patents
 from patent_mcp_server.patents import (
+    _office_action_data_through,
+    _office_action_staleness,
     odp_search_office_actions,
     odp_search_petition_decisions,
 )
@@ -32,6 +36,27 @@ def _mock(*responses):
 
 def _body(mock, call=-1):
     return mock.call_args_list[call].kwargs["data"]
+
+
+DATA_THROUGH = "patent_mcp_server.patents._office_action_data_through"
+
+
+@pytest.fixture
+def real_freshness():
+    """Run the real freshness lookup against an empty cache."""
+    patents._office_action_freshness.update(checked_at=None, latest=None)
+    yield
+    patents._office_action_freshness.update(checked_at=None, latest=None)
+
+
+@pytest.fixture(autouse=True)
+def _stub_freshness(request):
+    """Most tests count requests exactly, so the freshness lookup is stubbed."""
+    if "real_freshness" in request.fixturenames:
+        yield
+        return
+    with patch(DATA_THROUGH, new=AsyncMock(return_value=None)):
+        yield
 
 
 # ---------------------------------------------------------------------------
@@ -327,3 +352,67 @@ async def test_petitions_404_is_an_empty_page():
         result = await odp_search_petition_decisions(app_num="99999999")
     assert result["success"] is True
     assert result["results"] == []
+
+
+# ---------------------------------------------------------------------------
+# Office action index freshness
+# ---------------------------------------------------------------------------
+
+LATEST_RESPONSE = {
+    "count": 19939188,
+    "officeActionDataBag": [{"submissionDate": "2026-10-09"}],
+}
+
+
+@pytest.mark.unit
+def test_staleness_quiet_within_threshold():
+    assert _office_action_staleness("2026-10-09", today=date(2026, 10, 30)) is None
+    assert _office_action_staleness(None) is None
+
+
+@pytest.mark.unit
+def test_staleness_warns_past_threshold():
+    warning = _office_action_staleness("2026-10-09", today=date(2026, 12, 21))
+    assert "2026-10-09" in warning
+    assert "73 days" in warning
+    assert "odp_get_documents" in warning
+
+
+@pytest.mark.unit
+async def test_data_through_asks_for_the_newest_action_once(real_freshness):
+    mock = _mock(LATEST_RESPONSE)
+    with patch(MAKE_REQUEST, new=mock):
+        first = await _office_action_data_through()
+        second = await _office_action_data_through()
+    assert first == second == "2026-10-09"
+    assert mock.call_count == 1
+    body = _body(mock)
+    assert body["q"] == "*:*"
+    assert body["sort"] == [{"field": "submissionDate", "order": "desc"}]
+    assert body["pagination"] == {"offset": 0, "limit": 1}
+
+
+@pytest.mark.unit
+async def test_data_through_failure_is_none(real_freshness):
+    error = {"error": True, "message": "boom", "status_code": 500}
+    with patch(MAKE_REQUEST, new=_mock(error)):
+        assert await _office_action_data_through() is None
+
+
+@pytest.mark.unit
+async def test_office_actions_report_stale_index(real_freshness):
+    mock = _mock(OFFICE_ACTION_SEARCH_RESPONSE, LATEST_RESPONSE)
+    with patch(MAKE_REQUEST, new=mock), \
+            patch("patent_mcp_server.patents.datetime") as fake_dt:
+        fake_dt.now.return_value.date.return_value = date(2026, 12, 21)
+        result = await odp_search_office_actions(art_unit="3689")
+    assert result["metadata"]["data_through"] == "2026-10-09"
+    assert "73 days ago" in result["metadata"]["stale_data_warning"]
+
+
+@pytest.mark.unit
+async def test_office_actions_omit_freshness_when_unknown():
+    with patch(MAKE_REQUEST, new=_mock(OFFICE_ACTION_SEARCH_RESPONSE)):
+        result = await odp_search_office_actions(art_unit="3689")
+    assert "data_through" not in result["metadata"]
+    assert "stale_data_warning" not in result["metadata"]

@@ -29,7 +29,9 @@ import json
 import logging
 import re
 import sys
+import time
 import urllib.parse
+from datetime import date, datetime, timezone
 from typing import Annotated, Any, Dict, List, Optional, Union
 
 import anyio
@@ -44,7 +46,7 @@ from patent_mcp_server.constants import (
     Sources, Fields, Defaults, DocumentSections, PatentsViewEndpoints,
     OfficeActionFields, PetitionDecisionFields,
     OfficeActionRejectionFields, OfficeActionCitationFields,
-    OfficeActionDatasetDefaults,
+    OfficeActionDatasetDefaults, OfficeActionSearchDefaults,
 )
 from patent_mcp_server.util.errors import ApiError, is_error
 from patent_mcp_server.util.document_text import (
@@ -1785,6 +1787,62 @@ async def _odp_record_search(
     }
 
 
+# (checked_at monotonic, newest submissionDate or None) for the Office Action
+# Search index; see OfficeActionSearchDefaults.
+_office_action_freshness: Dict[str, Any] = {"checked_at": None, "latest": None}
+
+
+async def _office_action_data_through() -> Optional[str]:
+    """Newest submissionDate (YYYY-MM-DD) in the Office Action Search index.
+
+    One extra request, cached for FRESHNESS_CACHE_SECONDS; a failed lookup
+    returns None and is retried after FRESHNESS_RETRY_SECONDS.
+    """
+    now = time.monotonic()
+    checked_at = _office_action_freshness["checked_at"]
+    if checked_at is not None:
+        ttl = (OfficeActionSearchDefaults.FRESHNESS_CACHE_SECONDS
+               if _office_action_freshness["latest"]
+               else OfficeActionSearchDefaults.FRESHNESS_RETRY_SECONDS)
+        if now - checked_at < ttl:
+            return _office_action_freshness["latest"]
+
+    latest = None
+    page = await _odp_record_search(
+        url=f"{config.API_BASE_URL}/api/v1/patent/office-action/search",
+        clauses=["*:*"],
+        bag="officeActionDataBag",
+        facets=(),
+        sort_field=OfficeActionFields.SUBMISSION_DATE,
+        sort="newest",
+        offset=0,
+        limit=1,
+    )
+    if not is_error(page) and page["records"]:
+        value = str(page["records"][0].get(OfficeActionFields.SUBMISSION_DATE) or "")[:10]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            latest = value
+    _office_action_freshness.update(checked_at=now, latest=latest)
+    return latest
+
+
+def _office_action_staleness(latest: Optional[str], today: Optional[date] = None) -> Optional[str]:
+    """A warning when the index's newest action is older than STALE_AFTER_DAYS."""
+    if not latest:
+        return None
+    today = today or datetime.now(timezone.utc).date()
+    lag = (today - date.fromisoformat(latest)).days
+    if lag <= OfficeActionSearchDefaults.STALE_AFTER_DAYS:
+        return None
+    return (
+        f"The USPTO office action search index ends at {latest}, {lag} days "
+        "ago; actions mailed since then are missing, so counts for recent "
+        "dates are too low. For one application's recent actions use "
+        "odp_get_documents; get_office_action_rejections is usually about a "
+        "week behind."
+    )
+
+
 async def _app_num_for_patent(patent_number: str) -> Dict[str, Any]:
     """Resolve a patent number to its application number via ODP search."""
     body = {
@@ -1835,6 +1893,8 @@ async def odp_search_office_actions(
     app_num and document_id to odp_download_document(format="text").
 
     Coverage: office actions mailed from mid-2007 on (19.9M records).
+    metadata.data_through is the newest mail date in the index; when it
+    lags, metadata.stale_data_warning says so, and recent counts are low.
     Typed filters are AND-ed; pass a Lucene string in `query` for OR.
 
     Args:
@@ -1931,6 +1991,12 @@ async def odp_search_office_actions(
     }
     if page["clamped_from"] is not None:
         metadata["limit_clamped_from"] = page["clamped_from"]
+    data_through = await _office_action_data_through()
+    if data_through:
+        metadata["data_through"] = data_through
+        warning = _office_action_staleness(data_through)
+        if warning:
+            metadata["stale_data_warning"] = warning
 
     results = [slim_office_action(r) for r in page["records"]]
     return check_and_truncate(ResponseEnvelope.success(

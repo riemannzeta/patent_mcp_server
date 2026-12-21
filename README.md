@@ -49,7 +49,7 @@ It runs locally over stdio for Claude Desktop and Claude Code, or over HTTP as a
 
 ## Prerequisites
 
-- **Python 3.10-3.14** (3.12 recommended); the server builds on the MCP Python SDK 2.x (`mcp>=2,<3`)
+- **Python 3.11-3.14** (3.12 recommended); the server builds on the MCP Python SDK 2.x (`mcp>=2,<3`)
 - **Claude Desktop** (for integration). Other models and MCP clients have not been tested.
 - **[UV](https://docs.astral.sh/uv/)** for Python version and dependency management
 
@@ -445,7 +445,7 @@ uv run pytest --cov=patent_mcp_server
 
 Integration tests save each tool's output to `test/test_results/` for inspection. The directory is git-ignored: the files are rewritten on every run and nothing reads them back. Recorded responses that tests depend on belong in `test/fixtures/`.
 
-The unit suite also runs in CI on every push to `main` and every pull request, across Python 3.10–3.14, alongside `ruff` lint and `pip-audit` (`.github/workflows/tests.yml`). Integration tests stay deselected there, so CI needs no API keys.
+The unit suite also runs in CI on every push to `main` and every pull request, across Python 3.11–3.14, alongside `ruff` lint and `pip-audit` (`.github/workflows/tests.yml`). Integration tests stay deselected there, so CI needs no API keys.
 
 ### Development
 
@@ -470,7 +470,12 @@ Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribut
 
 ## Version History
 
-### v1.9.0 (Current)
+### v1.10.0 (Current)
+- **Stale-data warning on office action search**: `odp_search_office_actions` now reports `metadata.data_through`, the newest mail date in USPTO's Office Action Search index, and adds `metadata.stale_data_warning` once that date is more than 21 days old. The index has stopped at 2026-10-09, so a search over recent dates returned a small count with no sign that it was incomplete. The lookup is one extra request, cached for six hours.
+- **Python 3.11+**: Python 3.10 reached end of life in October 2026 and is no longer supported. Dropping it removes the last locked copy of an old `filelock` (dev-only), which kept Dependabot alerts open.
+- **Pinned GitHub Actions**: every workflow step now names its action by commit SHA (with the version in a comment, which Dependabot keeps current), including the PyPI publish step.
+
+### v1.9.0
 - **Security hardening**:
   - `LoggingTransport` now redacts credential and session headers (`X-API-KEY`, `USPTO-API-KEY`, `X-Access-Token`, `Authorization`, `Cookie`, `Set-Cookie`) at `LOG_LEVEL=DEBUG`, keeping debug logs safe to paste into bug reports
   - ODP and TSDR download/API redirects strip custom API-key headers on cross-host hops and allow redirects only to `https://*.uspto.gov`

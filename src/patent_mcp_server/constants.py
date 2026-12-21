@@ -342,6 +342,19 @@ class OfficeActionCitationFields:
     EXAMINER_CITED = "examinerCitedReferenceIndicator"
 
 
+class OfficeActionSearchDefaults:
+    """Freshness check for the Office Action Search index.
+
+    The index stopped at submissionDate 2026-10-09 for weeks (checked
+    weekly through 2026-12-21), and a search over recent dates then
+    returns a small count that looks real. odp_search_office_actions
+    reports the newest mail date in the index and warns once it lags.
+    """
+    FRESHNESS_CACHE_SECONDS = 6 * 60 * 60
+    FRESHNESS_RETRY_SECONDS = 10 * 60
+    STALE_AFTER_DAYS = 21
+
+
 class OfficeActionDatasetDefaults:
     """Paging for the rejection and citation datasets, which do not cap rows."""
     LIMIT = 50
