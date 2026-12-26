@@ -179,6 +179,24 @@ async def test_multiple_filters_are_ANDed_in_q():
 
 
 @pytest.mark.unit
+async def test_search_rejects_impossible_filing_date():
+    mock_request = AsyncMock(return_value=_fake_upstream_response(0))
+    with patch("patent_mcp_server.patents.api_client.make_request", new=mock_request):
+        result = await odp_search_applications(filing_date_from="2025-02-29")
+    mock_request.assert_not_called()
+    assert result["error_code"] == "VALIDATION_ERROR"
+    assert result["details"]["field"] == "filing_date"
+
+
+@pytest.mark.unit
+async def test_search_preserves_open_ended_filing_date():
+    mock_request = AsyncMock(return_value=_fake_upstream_response(0))
+    with patch("patent_mcp_server.patents.api_client.make_request", new=mock_request):
+        await odp_search_applications(filing_date_to="2024-02-29")
+    assert mock_request.call_args.kwargs["data"]["q"] == "applicationMetaData.filingDate:[* TO 2024-02-29]"
+
+
+@pytest.mark.unit
 async def test_free_text_query_is_wrapped_and_combined():
     """A free-text `query` should be parenthesised and AND-combined with
     typed filters so it doesn't accidentally bind to the wrong clause."""
