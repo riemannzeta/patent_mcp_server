@@ -1663,10 +1663,12 @@ async def odp_search_applications(
         clauses.append(
             f"applicationMetaData.firstApplicantName:{_quote(assignee_name)}"
         )
-    if filing_date_from or filing_date_to:
-        start = filing_date_from or "*"
-        end = filing_date_to or "*"
-        clauses.append(f"applicationMetaData.filingDate:[{start} TO {end}]")
+    try:
+        date_clause = _date_range_clause("applicationMetaData.filingDate", filing_date_from, filing_date_to)
+    except ValueError as e:
+        return ApiError.validation_error(str(e), "filing_date")
+    if date_clause:
+        clauses.append(date_clause)
 
     if not clauses:
         return ApiError.create(
