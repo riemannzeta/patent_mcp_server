@@ -21,6 +21,28 @@ async def test_search_proceedings_returns_envelope():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("invalid_date", [
+    "2025-02-29", "2026-04-31", "2026-00-01", "20260228", "2026-W01-1",
+])
+async def test_search_proceedings_rejects_invalid_filing_dates(invalid_date):
+    with patch("patent_mcp_server.patents.ptab_client.search_proceedings",
+               new=AsyncMock(return_value=PROC)) as search:
+        result = await ptab_search_proceedings(filing_date_to=invalid_date)
+    search.assert_not_called()
+    assert result["error_code"] == "VALIDATION_ERROR"
+    assert result["details"]["field"] == "filing_date"
+
+
+@pytest.mark.unit
+async def test_search_proceedings_accepts_leap_day():
+    with patch("patent_mcp_server.patents.ptab_client.search_proceedings",
+               new=AsyncMock(return_value=PROC)) as search:
+        result = await ptab_search_proceedings(filing_date_from=" 2024-02-29 ")
+    assert result["success"] is True
+    assert search.await_args.kwargs["filing_date_from"] == "2024-02-29"
+
+
+@pytest.mark.unit
 async def test_all_seven_tools_no_longer_unavailable():
     bags = {
         "search_proceedings": PROC, "get_proceeding": PROC,

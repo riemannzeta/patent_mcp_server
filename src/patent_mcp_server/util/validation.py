@@ -6,6 +6,7 @@ to ensure data integrity and provide clear error messages.
 """
 
 import re
+from datetime import date
 
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional
@@ -258,11 +259,15 @@ def validate_iso_date(value: str) -> str:
     """Check a YYYY-MM-DD date before it goes into a Lucene range clause.
 
     Raises:
-        ValueError: If the value is not YYYY-MM-DD
+        ValueError: If the value is not a valid calendar date in YYYY-MM-DD form
     """
     value = str(value).strip()
     if not _ISO_DATE_RE.match(value):
         raise ValueError(f"Invalid date {value!r}: use YYYY-MM-DD")
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"Invalid calendar date {value!r}") from None
     return value
 
 

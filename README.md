@@ -470,7 +470,10 @@ Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribut
 
 ## Version History
 
-### v1.10.0 (Current)
+### v1.10.1 (Current)
+- **Calendar dates in filters** – Patent application, PTAB, office action and petition searches and TSDR document downloads now reject impossible dates such as `2025-02-29` with `VALIDATION_ERROR`. Valid leap days are still accepted.
+
+### v1.10.0
 - **Stale-data warning on office action search**: `odp_search_office_actions` now reports `metadata.data_through`, the newest mail date in USPTO's Office Action Search index, and adds `metadata.stale_data_warning` once that date is more than 21 days old. The index has stopped at 2026-10-09, so a search over recent dates returned a small count with no sign that it was incomplete. The lookup is one extra request, cached for six hours.
 - **Python 3.11+**: Python 3.10 reached end of life in October 2026 and is no longer supported. Dropping it removes the last locked copy of an old `filelock` (dev-only), which kept Dependabot alerts open.
 - **Pinned GitHub Actions**: every workflow step now names its action by commit SHA (with the version in a comment, which Dependabot keeps current), including the PyPI publish step.
