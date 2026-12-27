@@ -29,7 +29,8 @@ import xml.etree.ElementTree as ET
 from typing import List, Optional, Tuple
 
 # Local names (lower case, hyphens removed) that start a new paragraph.
-_BLOCKS = frozenset({"p", "heading", "claim", "claimtext", "tablerow", "li"})
+_ROWS = frozenset({"tablerow", "row"})  # ST96 and CALS, respectively
+_BLOCKS = frozenset({"p", "heading", "claim", "claimtext", "li"}) | _ROWS
 # Table cells are separated within their row.
 _CELLS = frozenset({"tabledatacell", "tableheadercell", "entry"})
 # Metadata, page headers and footers, images and form-paragraph codes:
@@ -89,7 +90,7 @@ class _Collector:
         block = name in _BLOCKS
         if block:
             self.flush()
-        if name == "tablerow":
+        if name in _ROWS:
             self.cell_index = 0
         if name in _CELLS:
             if self.cell_index:

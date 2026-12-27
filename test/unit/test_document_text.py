@@ -151,6 +151,16 @@ def test_table_rows_separate_cells():
 
 
 @pytest.mark.unit
+def test_cals_rows_separate_entries():
+    xml = b"""<table><tgroup cols="2"><tbody>
+      <row><entry>Device</entry><entry>Power</entry></row>
+      <row><entry>A</entry><entry>5 W</entry></row>
+      <row><entry/><entry>7 W</entry></row>
+    </tbody></tgroup></table>"""
+    assert xml_to_text(xml) == "Device | Power\n\nA | 5 W\n\n| 7 W"
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("xml", [
     b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>',
     b'<?xml version="1.0"?><!DOCTYPE x [<!ELEMENT x ANY>]><x/>',
