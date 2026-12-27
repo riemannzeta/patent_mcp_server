@@ -470,7 +470,10 @@ Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribut
 
 ## Version History
 
-### v1.10.1 (Current)
+### v1.10.2 (Current)
+- **Document pagination** – `odp_get_documents` now returns `VALIDATION_ERROR` for a negative `offset` or a `limit` below 1. Previously, negative values could select documents from the end of the list, and a zero limit could leave callers on the same empty page.
+
+### v1.10.1
 - **Calendar dates in filters** – Patent application, PTAB, office action and petition searches and TSDR document downloads now reject impossible dates such as `2025-02-29` with `VALIDATION_ERROR`. Valid leap days are still accepted.
 
 ### v1.10.0

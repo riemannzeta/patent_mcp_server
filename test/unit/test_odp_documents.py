@@ -70,6 +70,23 @@ async def test_documents_offset_and_limit():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("field,value", [("offset", -1), ("limit", 0), ("limit", -1)])
+async def test_documents_rejects_invalid_pagination(field, value):
+    make_request, result = await _listing(**{field: value})
+    assert result["error_code"] == "VALIDATION_ERROR"
+    assert result["details"]["field"] == field
+    make_request.assert_not_awaited()
+
+
+@pytest.mark.unit
+async def test_documents_single_result_pages_after_filtering():
+    for offset, code in enumerate(["REM", "SPEC"]):
+        _, result = await _listing(direction="incoming", offset=offset, limit=1)
+        assert [d["documentCode"] for d in result["results"]] == [code]
+        assert result["has_more"] is (offset == 0)
+
+
+@pytest.mark.unit
 async def test_documents_passes_through_api_error():
     with patch.object(patents.api_client, "make_request", new_callable=AsyncMock,
                       return_value={"error": True, "message": "403", "status_code": 403}):
