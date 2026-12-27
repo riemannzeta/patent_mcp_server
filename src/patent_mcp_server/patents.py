@@ -1428,8 +1428,8 @@ async def odp_get_documents(
                the wrapper.
         direction: "INCOMING" (from applicant), "OUTGOING" (from USPTO) or
                "INTERNAL" (examiner search notes etc.)
-        offset: Starting position within the filtered list (default: 0)
-        limit: Max documents to return (default: 50)
+        offset: Zero-based position within the filtered list (minimum: 0)
+        limit: Max documents to return (minimum: 1, default: 50)
 
     Returns:
         Documents newest first, each with documentIdentifier (pass it to
@@ -1440,6 +1440,11 @@ async def odp_get_documents(
         app_num = validate_app_number(str(app_num))
     except ValueError as e:
         return ApiError.validation_error(str(e), "app_num")
+
+    if offset < 0:
+        return ApiError.validation_error("offset must be 0 or more", "offset")
+    if limit < 1:
+        return ApiError.validation_error("limit must be 1 or more", "limit")
 
     url = f"{config.API_BASE_URL}/api/v1/patent/applications/{app_num}/documents"
     result = await api_client.make_request(url)
