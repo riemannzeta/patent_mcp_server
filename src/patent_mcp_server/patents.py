@@ -1503,7 +1503,8 @@ async def odp_download_document(
     office action is typically 10-20k characters) from the XML USPTO
     publishes with the document. Claim amendments keep their markup,
     deletions as ~~text~~ and insertions as ++text++. Applicant papers
-    are OCR text and can carry OCR errors. Documents listed with an
+    are OCR text and can carry OCR errors. Table rows are separated by
+    blank lines and cells by a vertical bar. Documents listed with an
     "XML" format have text; others (older papers, drawings) return
     NO_TEXT_AVAILABLE, and format="pdf" still works for them.
 
