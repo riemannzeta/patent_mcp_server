@@ -18,7 +18,8 @@ from patent_mcp_server.patents import (
     get_office_action_rejections,
 )
 from patent_mcp_server.util.response import (
-    group_rejection_rows, parse_claim_numbers, slim_oa_citation,
+    group_rejection_rows, group_rejection_rows_with_starts,
+    parse_claim_numbers, slim_oa_citation,
 )
 from test.fixtures.odp_oa_dataset_responses import (
     CITATION_RECORDS_RESPONSE,
@@ -403,3 +404,24 @@ async def test_citations_need_a_filter():
         result = await get_office_action_citations()
     assert result["error_code"] == "MISSING_FILTER"
     mock.assert_not_called()
+
+
+@pytest.mark.unit
+def test_grouping_keeps_document_row_and_missing_ids_separate():
+    """Fallback keys must not merge unrelated actions or lose page offsets."""
+    rows = [
+        {"obsoleteDocumentIdentifier": "1"},
+        {},
+        {"id": "1"},
+        {"obsoleteDocumentIdentifier": "1"},
+        {},
+    ]
+    for i, row in enumerate(rows, start=1):
+        row.update(actionTypeCategory="rejected", claimNumberArrayDocument=[str(i)])
+
+    actions, starts = group_rejection_rows_with_starts(rows)
+
+    assert starts == [0, 1, 2, 4]
+    assert [action["claims"]["rejected"] for action in actions] == [
+        [1, 4], [2], [3], [5],
+    ]
