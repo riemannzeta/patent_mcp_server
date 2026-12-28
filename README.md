@@ -470,7 +470,10 @@ Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribut
 
 ## Version History
 
-### v1.10.4 (Current)
+### v1.10.5 (Current)
+- Keep unrelated office actions separate when a fallback row ID or position matches a document identifier.
+
+### v1.10.4
 - **Trademark search** – `tm_search_trademarks` now returns `VALIDATION_ERROR` for an invalid `status_filter`. Previously, a typo could silently include both live and dead marks.
 
 ### v1.10.3

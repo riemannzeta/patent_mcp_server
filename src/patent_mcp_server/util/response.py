@@ -697,11 +697,19 @@ def group_rejection_rows_with_starts(
 
     Paging counts rows, so a caller that drops actions from the end of a
     page resumes at the first row of the first action it dropped.
+    Rows without either identifier remain separate actions.
     """
-    actions: Dict[str, Dict[str, Any]] = {}
+    actions: Dict[Tuple[str, Any], Dict[str, Any]] = {}
     starts: List[int] = []
     for index, row in enumerate(rows):
-        key = row.get("obsoleteDocumentIdentifier") or row.get("id") or str(len(actions))
+        # A document ID, a row ID and a synthetic index can have the same
+        # value without identifying the same office action.
+        if row.get("obsoleteDocumentIdentifier"):
+            key = ("document", row["obsoleteDocumentIdentifier"])
+        elif row.get("id"):
+            key = ("row", row["id"])
+        else:
+            key = ("index", index)
         action = actions.get(key)
         if action is None:
             starts.append(index)
