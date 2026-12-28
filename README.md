@@ -470,7 +470,10 @@ Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribut
 
 ## Version History
 
-### v1.10.3 (Current)
+### v1.10.4 (Current)
+- **Trademark search** – `tm_search_trademarks` now returns `VALIDATION_ERROR` for an invalid `status_filter`. Previously, a typo could silently include both live and dead marks.
+
+### v1.10.3
 - **CALS tables** – `odp_download_document(format="text")` now keeps each XML `row` on a separate line with a blank line between rows. Previously, entries from successive rows ran together.
 
 ### v1.10.2

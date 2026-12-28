@@ -2609,7 +2609,7 @@ async def tm_search_trademarks(
         international_class: Nice class number 1-45 (e.g., "9" for software;
             use get_trademark_class_info to look up classes)
         status_filter: "live" (active marks), "dead" (abandoned/cancelled/
-            expired), or omit for both
+            expired), or omit for both. Other values return VALIDATION_ERROR.
         offset: Starting position for pagination (default: 0)
         limit: Maximum results to return (default: 25, max: 100)
 
@@ -2632,6 +2632,11 @@ async def tm_search_trademarks(
             registration_number = validate_registration_number(str(registration_number))
         except ValueError as e:
             return ApiError.validation_error(str(e), "registration_number")
+
+    if status_filter is not None and status_filter.strip().lower() not in ("live", "dead"):
+        return ApiError.validation_error(
+            'Use "live" or "dead", or omit status_filter for both.', "status_filter"
+        )
 
     result = await tmsearch_client.search(
         query=query,
