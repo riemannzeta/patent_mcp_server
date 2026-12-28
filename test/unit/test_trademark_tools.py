@@ -162,6 +162,29 @@ async def test_tm_search_trademarks_validates_registration_number():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("status", ["active", "", "   "])
+async def test_tm_search_trademarks_rejects_invalid_status(status):
+    with patch.object(patents.tmsearch_client, "search", new_callable=AsyncMock) as m:
+        m.return_value = {"results": [], "total": 0}
+        result = await patents.tm_search_trademarks(mark_text="ACME", status_filter=status)
+
+    m.assert_not_awaited()
+    assert result["error_code"] == "VALIDATION_ERROR"
+    assert result["details"]["field"] == "status_filter"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("status", "alive"), [(" Live ", True), ("DEAD", False)])
+async def test_tm_search_trademarks_preserves_status_filter(status, alive):
+    with patch.object(patents.tmsearch_client, "make_request", new_callable=AsyncMock) as m:
+        m.return_value = {"hits": {"hits": [], "totalValue": 0}}
+        result = await patents.tm_search_trademarks(mark_text="ACME", status_filter=status)
+
+    assert result["success"] is True
+    assert {"term": {"alive": alive}} in m.await_args.args[0]["query"]["bool"]["filter"]
+
+
+@pytest.mark.unit
 async def test_tm_search_trademarks_propagates_error():
     with patch.object(patents.tmsearch_client, "search",
                       new_callable=AsyncMock) as m:
