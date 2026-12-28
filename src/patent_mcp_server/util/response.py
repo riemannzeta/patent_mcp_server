@@ -374,7 +374,7 @@ def truncate_response(
       2. If still over budget, strip heavy nested fields (eventDataBag,
          foreignPriorityBag, assignmentBag, claims, descriptionBag) from each
          record. Records remain visible; stripped fields are replaced with a
-         marker so callers know data was elided.
+         marker so callers know data was elided. The input records are unchanged.
 
     Args:
         response: Response dictionary to potentially truncate
@@ -425,6 +425,11 @@ def truncate_response(
         and isinstance(truncated.get("results"), list)
     ):
         stripped_fields: set = set()
+        # The envelope copy still shares its list and records with the caller.
+        truncated["results"] = [
+            record.copy() if isinstance(record, dict) else record
+            for record in truncated["results"]
+        ]
         for record in truncated["results"]:
             if not isinstance(record, dict):
                 continue

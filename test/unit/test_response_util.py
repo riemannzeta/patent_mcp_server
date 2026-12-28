@@ -317,3 +317,18 @@ def test_from_ppubs_slims_every_hit():
         assert hit["guid"] == "US-11940582-B2"
     # The raw response is left alone
     assert "urpn" in raw["patents"][0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("max_results", [1, 2])
+def test_lean_response_preserves_source_records(max_results):
+    """A later full-budget request can reuse records from a lean response."""
+    records = [_fat_record(), _fat_record()]
+    response = ResponseEnvelope.success(results=records, source="odp")
+
+    lean = truncate_response(response, max_tokens=100, max_results=max_results)
+
+    assert len(lean["results"]) == max_results
+    assert lean["results"][0]["eventDataBag"] == {"_stripped": True}
+    assert records == [_fat_record(), _fat_record()]
+    assert response["results"] == records
