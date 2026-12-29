@@ -24,7 +24,6 @@ import argparse
 import asyncio
 import base64
 import hmac
-from importlib.metadata import PackageNotFoundError, version as pkg_version
 import json
 import logging
 import re
@@ -41,7 +40,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl, Field, ValidationError
 
-from patent_mcp_server.config import config, LOOPBACK_HOSTS, VALID_TRANSPORTS
+from patent_mcp_server.config import config, LOOPBACK_HOSTS, PACKAGE_VERSION, VALID_TRANSPORTS
 from patent_mcp_server.constants import (
     Sources, Fields, Defaults, DocumentSections, PatentsViewEndpoints,
     OfficeActionFields, PetitionDecisionFields,
@@ -85,16 +84,6 @@ from patent_mcp_server.uspto.office_action_client import (
 )
 
 
-def _get_server_version() -> str:
-    """Resolve the installed package version for MCPServer initialize metadata."""
-    try:
-        return pkg_version("patent-mcp-server")
-    except PackageNotFoundError:
-        if "/" in config.USER_AGENT:
-            return config.USER_AGENT.rsplit("/", 1)[-1]
-        return "0.0.0"
-
-
 class _StaticTokenVerifier:
     """Constant-time bearer token verifier for optional MCP_AUTH_TOKEN HTTP auth."""
 
@@ -121,7 +110,7 @@ def configure_http_auth(token: Optional[str]) -> None:
         mcp.settings.auth = None
 
 
-_SERVER_VERSION = _get_server_version()
+_SERVER_VERSION = PACKAGE_VERSION
 
 # Initialize the MCP server
 mcp = MCPServer(

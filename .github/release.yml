@@ -1,0 +1,10 @@
+# Groups the notes that publish.yml generates for each GitHub release
+# (gh release create --generate-notes). One line per merged PR.
+changelog:
+  categories:
+    - title: Changes
+      labels: ["*"]
+      exclude:
+        labels: [dependencies]
+    - title: Dependencies
+      labels: [dependencies]
