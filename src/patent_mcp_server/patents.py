@@ -1817,8 +1817,11 @@ async def _office_action_data_through() -> Optional[str]:
     )
     if not is_error(page) and page["records"]:
         value = str(page["records"][0].get(OfficeActionFields.SUBMISSION_DATE) or "")[:10]
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-            latest = value
+        try:
+            latest = validate_iso_date(value)
+        except ValueError:
+            # A malformed freshness probe must not discard the search results.
+            latest = None
     _office_action_freshness.update(checked_at=now, latest=latest)
     return latest
 
@@ -1890,8 +1893,8 @@ async def odp_search_office_actions(
     app_num and document_id to odp_download_document(format="text").
 
     Coverage: office actions mailed from mid-2007 on (19.9M records).
-    metadata.data_through is the newest mail date in the index; when it
-    lags, metadata.stale_data_warning says so, and recent counts are low.
+    When available, metadata.data_through is the newest indexed mail date.
+    When it lags, metadata.stale_data_warning flags low recent counts.
     Typed filters are AND-ed; pass a Lucene string in `query` for OR.
 
     Args:
