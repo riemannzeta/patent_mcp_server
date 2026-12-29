@@ -181,6 +181,7 @@ async def test_tm_search_trademarks_preserves_status_filter(status, alive):
         result = await patents.tm_search_trademarks(mark_text="ACME", status_filter=status)
 
     assert result["success"] is True
+    assert m.await_args is not None
     assert {"term": {"alive": alive}} in m.await_args.args[0]["query"]["bool"]["filter"]
 
 

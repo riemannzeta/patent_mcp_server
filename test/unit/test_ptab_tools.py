@@ -39,6 +39,7 @@ async def test_search_proceedings_accepts_leap_day():
                new=AsyncMock(return_value=PROC)) as search:
         result = await ptab_search_proceedings(filing_date_from=" 2024-02-29 ")
     assert result["success"] is True
+    assert search.await_args is not None
     assert search.await_args.kwargs["filing_date_from"] == "2024-02-29"
 
 
