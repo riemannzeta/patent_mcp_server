@@ -333,7 +333,7 @@ the command line wins where both are set.
 | Tool | Description |
 |------|-------------|
 | `tsdr_get_trademark_status` | Get authoritative live status by serial or registration number |
-| `tsdr_list_trademark_documents` | List prosecution document metadata (no rate limit, no downloads) |
+| `tsdr_list_trademark_documents` | List prosecution document metadata with optional `offset` and `limit` (no downloads) |
 | `tsdr_download_trademark_documents` | Download prosecution document bundle as PDF (4/min rate limit) |
 | `tsdr_get_trademark_image` | Get the mark image (drawing) as base64 |
 
