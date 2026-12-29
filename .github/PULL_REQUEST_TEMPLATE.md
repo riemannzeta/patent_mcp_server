@@ -5,7 +5,7 @@ Full guidelines: CONTRIBUTING.md and AGENTS.md (for AI-agent contributors).
 
 ## Summary
 
-<!-- One or two sentences. What changed, why. -->
+<!-- One or two sentences. What changed, why. If users will notice, the first sentence becomes the release note. -->
 
 ## Linked issue
 
@@ -22,6 +22,6 @@ Closes #<!-- issue number -->
 ## Checklist
 
 - [ ] Docstrings updated (especially `USE THIS TOOL WHEN:` and `Args:` for tool definitions)
-- [ ] Version bumped in `pyproject.toml` AND `src/patent_mcp_server/config.py` (`USER_AGENT`) if user-visible
+- [ ] Version and README version history left unchanged (the maintainer bumps them at release)
 - [ ] If touching a decommissioned API: followed the 7-step pattern in [CLAUDE.md](../CLAUDE.md)
 - [ ] No new dependencies (or, if added, justified in the description)

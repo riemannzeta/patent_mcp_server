@@ -27,7 +27,7 @@ In order:
 3. **Write a unit test that fails before the fix and passes after.** This is the contract that prevents regression.
 4. **Make the smallest fix that addresses the root cause.** Don't refactor adjacent code in the same PR unless it's necessary for the fix.
 5. **Run the full test suite and lint.** `uv run pytest` must be 100% green, and `uv run ruff check src test` clean. CI runs both, plus `pip-audit`, on Python 3.11–3.14, and `main` requires those checks to pass before a PR can merge.
-6. **Bump the version** if the change is user-visible: both `pyproject.toml` and `config.py:USER_AGENT`, plus a version-history entry in `README.md`.
+6. **Don't bump the version.** Leave `pyproject.toml`'s `version`, `config.py:USER_AGENT`, `uv.lock` and the `README.md` version history untouched, even for a user-visible change, and even where `CLAUDE.md` lists a bump as a step: that is the maintainer's release step, not a contributor's. Two PRs that each bump the version conflict with each other. Put a one-sentence release note in the PR description instead.
 7. **Update docstrings.** The `Args:` and `USE THIS TOOL WHEN:` sections in tool definitions are surfaced to other LLMs as the tool's interface — they matter as much as the code.
 
 Branch name convention for agent-authored PRs: `claude/<slug>`, `aider/<slug>`, etc. — any prefix that identifies the agent is fine.
@@ -52,5 +52,6 @@ The full module tree, with one line per client, is under **Project Structure** i
 - Don't restructure the package layout to "modernize" it. Single `patents.py` for tool definitions is intentional — MCP servers benefit from one obvious entry point.
 - Don't add abstractions ("BaseClient", "ToolRegistry", dependency injection) without an explicit ask. The codebase deliberately prefers shallow, readable code.
 - Don't delete or rename a tool that's been published, even if it returns `API_UNAVAILABLE`. MCP clients may be pinned to the name.
+- Don't bump the version or edit the README version history in a PR; the release does that (see step 6 above).
 - Don't skip tests to make a commit go through. If a test fails, fix the root cause.
 - Don't commit the `.env` file or any secrets. Check `git status` before every commit.

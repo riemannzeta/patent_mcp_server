@@ -52,10 +52,10 @@ If tests fail, fix them before committing. Do not skip or delete failing tests u
 
 ### Release Workflow
 
-When publishing a new version:
+When publishing a new version (maintainer only: contributor PRs, including agent-authored ones, leave the version, `USER_AGENT`, `uv.lock` and the README version history alone, so open PRs don't conflict over the same lines):
 
 1. Run full test suite: `uv run pytest`
-2. Bump version in `pyproject.toml` AND `config.py` (USER_AGENT string), and add the version history entry to README.md
+2. Bump version in `pyproject.toml` AND `config.py` (USER_AGENT string), run `uv lock`, and add the version history entry to README.md, written from the PRs merged since the last release
 3. Merge to `main` through a PR
 4. Run the **Publish to PyPI** workflow (`.github/workflows/publish.yml`) on `main`: from the Actions tab, or with the GitHub MCP `actions_run_trigger` tool from a Claude Code session. It checks that the two version strings agree and that PyPI doesn't already have the version, runs the tests, builds, uploads through PyPI trusted publishing (OIDC; no token anywhere), then tags `vX.Y.Z` and creates the GitHub release with the built files. If the `pypi` environment has a required reviewer, the upload waits for their approval.
 
@@ -80,7 +80,7 @@ When a USPTO API is shut down, follow the established pattern (see PR #14 and th
 5. **Annotate config** — add `# Legacy` comments, remove/downgrade API key warnings in `validate()`
 6. **Add unavailability tests** in `test/unit/test_unavailable_tools.py` — both individual tests and entries in the parametrized `TestUnavailableToolErrorStructure`
 7. **Skip integration tests** — add `@pytest.mark.skip(reason="...")` to affected integration tests
-8. **Bump version** — minor version bump in `pyproject.toml` and `config.py` USER_AGENT
+8. **Bump version** — minor version bump in `pyproject.toml` and `config.py` USER_AGENT, in the release PR (see Release Workflow), not in the PR that makes the change
 
 ### Test Organization
 
