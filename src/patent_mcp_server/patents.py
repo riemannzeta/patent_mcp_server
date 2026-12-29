@@ -2468,7 +2468,11 @@ async def tsdr_get_trademark_status(
 
 
 @tool()
-async def tsdr_list_trademark_documents(serial_number: str) -> Dict[str, Any]:
+async def tsdr_list_trademark_documents(
+    serial_number: str,
+    offset: int = 0,
+    limit: Optional[int] = None,
+) -> Dict[str, Any]:
     """List prosecution document metadata for a trademark (no downloads).
 
     USE THIS TOOL WHEN: You want to see what file-wrapper documents exist
@@ -2477,10 +2481,13 @@ async def tsdr_list_trademark_documents(serial_number: str) -> Dict[str, Any]:
     tsdr_download_trademark_documents, this returns metadata only and is
     NOT subject to the 4 req/min PDF rate limit. Use the DocumentTypeCode
     values it returns (e.g. "OOA", "SPE") as the document_type filter when
-    downloading.
+    downloading. If has_more is true, continue at offset + count, even
+    when the token budget shortened the page.
 
     Args:
         serial_number: 8-digit application serial number (e.g., "78787878")
+        offset: Zero-based position of the first document to return.
+        limit: Maximum documents to return (default: all remaining).
 
     Returns:
         Document metadata records (type, description, dates).
@@ -2490,15 +2497,26 @@ async def tsdr_list_trademark_documents(serial_number: str) -> Dict[str, Any]:
     except ValueError as e:
         return ApiError.validation_error(str(e), "serial_number")
 
+    if offset < 0:
+        return ApiError.validation_error("offset must be 0 or more", "offset")
+    if limit is not None and limit < 1:
+        return ApiError.validation_error("limit must be 1 or more", "limit")
+
     result = await tsdr_client.list_case_documents(serial_number)
 
     if is_error(result):
         return result
 
+    documents = result.get("results", [])
+    if limit is None:
+        # Keep the previous envelope default without cutting off longer lists.
+        limit = max(Defaults.SEARCH_LIMIT, len(documents))
     return check_and_truncate(ResponseEnvelope.success(
-        results=result.get("results", []),
+        results=documents[offset:offset + limit],
         source="tsdr",
-        total=result.get("total"),
+        total=len(documents),
+        offset=offset,
+        limit=limit,
     ))
 
 

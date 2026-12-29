@@ -81,7 +81,7 @@ class Config:
     MCP_AUTH_TOKEN: Optional[str] = os.getenv("MCP_AUTH_TOKEN") or None
 
     # HTTP Settings
-    USER_AGENT: str = os.getenv("USER_AGENT", "patent-mcp-server/1.10.5")
+    USER_AGENT: str = os.getenv("USER_AGENT", "patent-mcp-server/1.10.6")
     REQUEST_TIMEOUT: float = float(os.getenv("REQUEST_TIMEOUT", "30.0"))
 
     # Rate Limiting & Retry

@@ -106,6 +106,53 @@ async def test_tsdr_list_trademark_documents():
 
 
 @pytest.mark.unit
+async def test_tsdr_list_trademark_documents_resumes_after_truncation(monkeypatch):
+    monkeypatch.setattr(patents.config, "TRUNCATE_LARGE_RESPONSES", True)
+    monkeypatch.setattr(patents.config, "MAX_RESPONSE_TOKENS", 500)
+    documents = [{"DocumentId": str(i), "Description": "x" * 100} for i in range(23)]
+    with patch.object(patents.tsdr_client, "list_case_documents", new_callable=AsyncMock) as listing:
+        listing.return_value = {"results": documents, "total": len(documents)}
+        first = await patents.tsdr_list_trademark_documents("78787878")
+        assert first["_truncated"] and first["has_more"]
+        assert first["count"] == 20
+        last = await patents.tsdr_list_trademark_documents("78787878", offset=first["count"])
+
+    assert last["offset"] == 20
+    assert last["count"] == 3
+    assert last["total"] == first["total"] == 23
+    assert not last["has_more"]
+    assert first["results"] + last["results"] == documents
+
+
+@pytest.mark.unit
+async def test_tsdr_list_trademark_documents_page_bounds(monkeypatch):
+    monkeypatch.setattr(patents.config, "TRUNCATE_LARGE_RESPONSES", False)
+    documents = [{"DocumentId": str(i)} for i in range(101)]
+    with patch.object(patents.tsdr_client, "list_case_documents", new_callable=AsyncMock) as listing:
+        listing.return_value = {"results": documents, "total": len(documents)}
+        full = await patents.tsdr_list_trademark_documents("78787878")
+        page = await patents.tsdr_list_trademark_documents("78787878", offset=1, limit=2)
+        end = await patents.tsdr_list_trademark_documents("78787878", offset=101, limit=2)
+
+    assert full["results"] == documents
+    assert page["results"] == documents[1:3]
+    assert page["limit"] == 2 and page["has_more"]
+    assert end["results"] == [] and not end["has_more"]
+    assert end["total"] == 101
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("field", "value"), [("offset", -1), ("limit", 0)])
+async def test_tsdr_list_trademark_documents_invalid_page(field, value):
+    with patch.object(patents.tsdr_client, "list_case_documents", new_callable=AsyncMock) as listing:
+        result = await patents.tsdr_list_trademark_documents("78787878", **{field: value})
+
+    listing.assert_not_awaited()
+    assert result["error_code"] == "VALIDATION_ERROR"
+    assert result["details"]["field"] == field
+
+
+@pytest.mark.unit
 async def test_tsdr_list_trademark_documents_invalid_serial():
     result = await patents.tsdr_list_trademark_documents("xyz")
 
