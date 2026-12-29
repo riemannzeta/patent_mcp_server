@@ -6,7 +6,9 @@ The rejection page holds all 11 live rows plus a copy of the first under a
 new id, the kind of repeat the dataset carries.
 """
 
-REJECTION_RECORDS_RESPONSE = {'response': {'start': 0,
+from typing import Any, Dict
+
+REJECTION_RECORDS_RESPONSE: Dict[str, Any] = {'response': {'start': 0,
               'numFound': 11,
               'docs': [{'bilskiIndicator': False,
                         'actionTypeCategory': 'rejected',
@@ -381,7 +383,7 @@ REJECTION_RECORDS_RESPONSE = {'response': {'start': 0,
                         'myriadIndicator': False,
                         'headerMissing': 0}]}}
 
-CITATION_RECORDS_RESPONSE = {'response': {'start': 0,
+CITATION_RECORDS_RESPONSE: Dict[str, Any] = {'response': {'start': 0,
               'numFound': 2,
               'docs': [{'applicantCitedExaminerReferenceIndicator': True,
                         'createUserIdentifier': 'ETL_SYS',

@@ -172,6 +172,26 @@ async def test_make_request_post_success(api_client):
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize("body", [None, [], [{"applicationNumberText": "16123456"}], "text"])
+async def test_make_request_non_object_json_is_error(api_client, body):
+    """A JSON body that is not an object comes back as PARSE_ERROR rather
+    than reaching callers that read it with .get()."""
+    with patch.object(api_client.client, 'get', new_callable=AsyncMock) as mock_get:
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = body
+        mock_response.raise_for_status = MagicMock()
+        mock_get.return_value = mock_response
+
+        result = await api_client.make_request("http://test.com")
+
+    assert result["error"] is True
+    assert result["error_code"] == "PARSE_ERROR"
+    assert "expected a JSON object" in result["message"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_make_request_http_error_404(api_client):
     """Test handling of 404 HTTP error."""
     with patch.object(api_client.client, 'get', new_callable=AsyncMock) as mock_get:

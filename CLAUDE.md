@@ -48,7 +48,7 @@ uv run pytest
 
 If tests fail, fix them before committing. Do not skip or delete failing tests unless the functionality has been intentionally removed.
 
-`.github/workflows/tests.yml` runs the same suite on every push to `main` and every pull request, across Python 3.11–3.14, plus `ruff` lint and `pip-audit`. Integration tests stay deselected there, so CI needs no API keys and no network access to USPTO. Workflow steps name each action by commit SHA with the version in a trailing comment (`@<sha> # v7`); keep new steps that way so Dependabot can update them.
+`.github/workflows/tests.yml` runs the same suite on every push to `main` and every pull request, across Python 3.11–3.14, plus `ruff` lint, `ty` type check (`uv run ty check`, against Python 3.11 from `requires-python`) and `pip-audit`. Fix new ty findings rather than silencing them; an ignore needs a rule name and a reason (`# ty: ignore[rule]  # why`). Integration tests stay deselected there, so CI needs no API keys and no network access to USPTO. Workflow steps name each action by commit SHA with the version in a trailing comment (`@<sha> # v7`); keep new steps that way so Dependabot can update them.
 
 ### Release Workflow
 

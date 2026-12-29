@@ -1,7 +1,9 @@
 """Unit tests for security, reliability, and lifecycle hardening."""
 
+import asyncio
 import base64
 import io
+import json
 import logging
 import tarfile
 import tomllib
@@ -503,6 +505,25 @@ async def test_check_api_status_normalized_and_live_probes():
     assert probe.await_count == 7
     for name in ("odp", "ppubs", "cpc_scheme", "ptab", "tsdr", "tmsearch", "tm_assignments"):
         assert live["sources"][name]["live_check"] == {"ok": True, "detail": "ok"}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_check_api_status_live_probe_cancelled_is_reported():
+    """gather(return_exceptions=True) hands back a CancelledError, which is a
+    BaseException and not an Exception; it must be reported, not stored raw."""
+    async def probe(name):
+        if name == "tsdr":
+            raise asyncio.CancelledError("probe cancelled")
+        return {"ok": True, "detail": "ok"}
+
+    with patch.object(patents, "_probe_source", side_effect=probe):
+        live = await patents.check_api_status(live=True)
+
+    assert live["sources"]["tsdr"]["live_check"]["ok"] is False
+    assert live["sources"]["tsdr"]["live_check"]["detail"]
+    assert live["sources"]["odp"]["live_check"] == {"ok": True, "detail": "ok"}
+    json.dumps(live)
 
 
 @pytest.mark.unit

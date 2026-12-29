@@ -67,5 +67,9 @@ jobs:
       - name: Lint with ruff
         run: uv run ruff check src test
 
+      # Checks against requires-python (3.11), whatever Python this job runs.
+      - name: Type check with ty
+        run: uv run ty check
+
       - name: Audit dependencies with pip-audit
         run: uv run pip-audit

@@ -626,7 +626,7 @@ async def check_api_status(live: bool = False) -> Dict[str, Any]:
     - Active/unavailable status
     - Optional live connectivity check results when live=True
     """
-    status = {
+    status: Dict[str, Dict[str, Any]] = {
         "odp": {
             "name": "USPTO Open Data Portal",
             "configured": bool(config.USPTO_API_KEY),
@@ -780,8 +780,8 @@ async def check_api_status(live: bool = False) -> Dict[str, Any]:
             return_exceptions=True,
         )
         for name, probe in zip(probe_names, probe_results, strict=True):
-            if isinstance(probe, Exception):
-                status[name]["live_check"] = {"ok": False, "detail": str(probe)}
+            if isinstance(probe, BaseException):
+                status[name]["live_check"] = {"ok": False, "detail": str(probe) or type(probe).__name__}
             else:
                 status[name]["live_check"] = probe
 
@@ -3239,6 +3239,12 @@ def _oa_dataset_date_clause(
     return f"{field}:[{start} TO {end}]"
 
 
+def _oa_dataset_day_clause(field: str, day: str) -> str:
+    """`field` on one day (mail_date); raises ValueError."""
+    day = validate_iso_date(day)
+    return f"{field}:[{day}T00:00:00 TO {day}T23:59:59]"
+
+
 def _oa_reference_clause(reference: str) -> str:
     """Match a cited US patent or publication in the citation dataset.
 
@@ -3404,7 +3410,7 @@ async def get_office_action_rejections(
         if document_id:
             clauses.append(f"{F.DOCUMENT_ID}:{lucene_quote(str(document_id).strip())}")
         if mail_date:
-            clauses.append(_oa_dataset_date_clause(F.SUBMISSION_DATE, mail_date, mail_date))
+            clauses.append(_oa_dataset_day_clause(F.SUBMISSION_DATE, mail_date))
         date_clause = _oa_dataset_date_clause(F.SUBMISSION_DATE, date_from, date_to)
         if date_clause:
             clauses.append(date_clause)
@@ -3541,7 +3547,7 @@ async def get_office_action_citations(
             lookup = await _oa_dataset_page(
                 REJECTIONS,
                 [app_clause,
-                 _oa_dataset_date_clause(R.SUBMISSION_DATE, mail_date, mail_date)],
+                 _oa_dataset_day_clause(R.SUBMISSION_DATE, mail_date)],
                 0, OfficeActionDatasetDefaults.LIMIT_MAX,
             )
             if is_error(lookup):
@@ -3552,7 +3558,9 @@ async def get_office_action_citations(
                     results=[], source="odp", total=0, offset=0, limit=limit,
                     metadata={"note": f"No office action mailed {mail_date} is in the rejection dataset for this application."},
                 )
-            clauses.append(_any_of_clause(F.DOCUMENT_ID, ",".join(ids)))
+            id_clause = _any_of_clause(F.DOCUMENT_ID, ",".join(ids))
+            if id_clause:
+                clauses.append(id_clause)
         if document_id:
             clauses.append(f"{F.DOCUMENT_ID}:{lucene_quote(str(document_id).strip())}")
         if cited_reference:
