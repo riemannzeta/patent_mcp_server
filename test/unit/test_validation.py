@@ -48,7 +48,7 @@ def test_validate_patent_number_integer_input():
     """Test patent number validation with integer input - should fail as integers not supported."""
     # The validation now only accepts strings
     with pytest.raises(ValueError, match="Invalid patent number"):
-        validate_patent_number(9876543)
+        validate_patent_number(9876543)  # ty: ignore[invalid-argument-type]  # wrong type on purpose
 
 
 @pytest.mark.unit
@@ -129,7 +129,7 @@ def test_validate_app_number_mixed_formatting():
 def test_validate_app_number_integer_input():
     """Test application number validation with integer input - should fail."""
     with pytest.raises(ValueError, match="Invalid application number"):
-        validate_app_number(14412875)
+        validate_app_number(14412875)  # ty: ignore[invalid-argument-type]  # wrong type on purpose
 
 
 @pytest.mark.unit

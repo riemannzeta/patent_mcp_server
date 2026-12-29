@@ -4,7 +4,9 @@ Captured 2026-10-14 for application 18402543 (two office actions), with
 the documentCode and rejectionTypeBag facets the tool always requests.
 """
 
-OFFICE_ACTION_SEARCH_RESPONSE = {'count': 2,
+from typing import Any, Dict
+
+OFFICE_ACTION_SEARCH_RESPONSE: Dict[str, Any] = {'count': 2,
  'facets': {'documentCode': [{'value': 'CTFR', 'count': 1},
                              {'value': 'CTNF', 'count': 1}],
             'rejectionTypeBag': [{'value': '102', 'count': 2},
@@ -83,12 +85,12 @@ OFFICE_ACTION_SEARCH_RESPONSE = {'count': 2,
                           'obsoleteDocumentIdentifier': 'MQQL87V0173X211',
                           'publicStatusIndicator': True}]}
 
-NOT_FOUND_RESPONSE = {'code': '404',
+NOT_FOUND_RESPONSE: Dict[str, Any] = {'code': '404',
  'message': 'Not Found',
  'detailedMessage': 'No matching records found, refine your search criteria and try '
                     'again',
  'requestIdentifier': 'ac79cdc4-c8e2-4873-a3fe-197ad1ed768f'}
 
-APPLICATION_LOOKUP_RESPONSE = {'count': 1,
+APPLICATION_LOOKUP_RESPONSE: Dict[str, Any] = {'count': 1,
  'patentFileWrapperDataBag': [{'applicationNumberText': '12344137'}],
  'requestIdentifier': '3a0dccba-fef0-4a4e-ae31-4999e0ca64c4'}

@@ -67,7 +67,6 @@ class PpubsClient:
         self.session = dict()
         self.case_id = None
         self.access_token = None
-        self.search_query = None
 
         # Session caching
         self.session_expires_at: Optional[datetime] = None
@@ -84,7 +83,7 @@ class PpubsClient:
         script_dir = Path(__file__).parent.parent
         search_query_path = script_dir / "json" / "search_query.json"
         with open(search_query_path, 'r') as f:
-            self.search_query = json.load(f)
+            self.search_query: Dict[str, Any] = json.load(f)
 
     async def __aenter__(self):
         """Async context manager entry."""
@@ -281,7 +280,7 @@ class PpubsClient:
         limit: int = Defaults.SEARCH_LIMIT,
         sort: str = "date_publ desc",
         default_operator: str = "AND",
-        sources: List[str] = None,
+        sources: Optional[List[str]] = None,
         expand_plurals: bool = True,
         british_equivalents: bool = True,
     ) -> Dict[str, Any]:
@@ -331,7 +330,7 @@ class PpubsClient:
         counts_url = f"{config.PPUBS_BASE_URL}/api/searches/counts"
         counts_response = await self.make_request(HTTPMethods.POST, counts_url, json=data["query"])
 
-        if isinstance(counts_response, dict) and counts_response.get(Fields.ERROR, False):
+        if isinstance(counts_response, dict):
             return counts_response
 
         # Execute search
@@ -339,7 +338,7 @@ class PpubsClient:
         search_url = f"{config.PPUBS_BASE_URL}/api/searches/searchWithBeFamily"
         search_response = await self.make_request(HTTPMethods.POST, search_url, json=data)
 
-        if isinstance(search_response, dict) and search_response.get(Fields.ERROR, False):
+        if isinstance(search_response, dict):
             return search_response
 
         # Process response
@@ -389,7 +388,7 @@ class PpubsClient:
 
         response = await self.make_request(HTTPMethods.GET, url, params=params)
 
-        if isinstance(response, dict) and response.get(Fields.ERROR, False):
+        if isinstance(response, dict):
             return response
 
         if response.status_code != 200:

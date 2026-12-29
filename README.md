@@ -456,7 +456,7 @@ uv sync --dev
 
 ## Publishing to PyPI
 
-Releases go out through the **Publish to PyPI** GitHub Actions workflow (`.github/workflows/publish.yml`), which uploads with [PyPI trusted publishing](https://docs.pypi.org/trusted-publishers/), so no API token is stored anywhere. After the version bump (`pyproject.toml` and the `USER_AGENT` in `config.py`) is merged to `main`, run the workflow from the Actions tab. It refuses a version PyPI already has, runs the tests, builds, publishes, and creates the `vX.Y.Z` tag and GitHub release.
+Releases go out through the **Publish to PyPI** GitHub Actions workflow (`.github/workflows/publish.yml`), which uploads with [PyPI trusted publishing](https://docs.pypi.org/trusted-publishers/), so no API token is stored anywhere. After the version bump in `pyproject.toml` is merged to `main`, run the workflow from the Actions tab. It refuses a version PyPI already has, runs the tests, builds, publishes, and creates the `vX.Y.Z` tag and GitHub release.
 
 To build locally:
 
@@ -470,10 +470,7 @@ Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribut
 
 ## Version History
 
-### v1.10.6 (Current)
-- **Trademark document lists** – `tsdr_list_trademark_documents` now accepts `offset` and `limit`. When the token budget cuts a list short, pass the returned `offset + count` as the next offset to retrieve the remaining documents.
-
-### v1.10.5
+### v1.10.5 (Current)
 - Keep unrelated office actions separate when a fallback row ID or position matches a document identifier.
 
 ### v1.10.4

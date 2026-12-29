@@ -23,7 +23,7 @@ import html
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 import httpx2
 from tenacity import (
@@ -52,7 +52,18 @@ _REVISED_RE = re.compile(r'<span class="date-revised">.*?</span>', re.S)
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
-def normalize_cpc_symbol(code: str) -> Optional[Dict[str, Optional[str]]]:
+# Functional form because "class" is a keyword.
+CpcParts = TypedDict("CpcParts", {
+    "section": str,
+    "class": Optional[str],
+    "subclass": Optional[str],
+    "group": Optional[str],
+    "symbol": str,
+    "display": str,
+})
+
+
+def normalize_cpc_symbol(code: str) -> Optional[CpcParts]:
     """Split a CPC code into its parts, or None if it is not one.
 
     Returns {"section": "G", "class": "G06", "subclass": "G06N",

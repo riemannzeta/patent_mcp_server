@@ -142,7 +142,16 @@ class ApiUsptoClient:
 
             response.raise_for_status()
             logger.info(f"Request successful: {response.status_code}")
-            return response.json()
+            body = response.json()
+            if not isinstance(body, dict):
+                # Callers read the result with .get(); a JSON null or array
+                # would raise there instead of reaching the error path.
+                return ApiError.create(
+                    message=f"Unexpected response from {url}: expected a JSON object, got {type(body).__name__}",
+                    status_code=response.status_code,
+                    error_code="PARSE_ERROR",
+                )
+            return body
 
         return ApiError.create(
             message=f"Request to {url} failed after {config.MAX_RETRIES} attempts",
@@ -154,7 +163,7 @@ class ApiUsptoClient:
         url: str,
         method: str = HTTPMethods.GET,
         data: Optional[Dict[str, Any]] = None
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Dict[str, Any]:
         """Make a request to the USPTO API with proper error handling and retry logic.
 
         Args:

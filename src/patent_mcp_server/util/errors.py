@@ -141,7 +141,7 @@ class ApiError:
         )
 
 
-def is_error(response: Dict[str, Any]) -> bool:
+def is_error(response: Any) -> bool:
     """
     Check if a response dictionary represents an error.
 
@@ -149,9 +149,10 @@ def is_error(response: Dict[str, Any]) -> bool:
         response: Response dictionary to check
 
     Returns:
-        True if the response contains an error, False otherwise
+        True if the response is a dict carrying ``"error": True``, False
+        otherwise (including for None and other non-dict values)
     """
-    return response.get("error", False) is True
+    return isinstance(response, dict) and response.get("error", False) is True
 
 
 def retry_after_seconds(

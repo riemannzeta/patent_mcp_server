@@ -6,6 +6,7 @@ variables with sensible defaults.
 """
 
 from dotenv import load_dotenv
+from importlib.metadata import PackageNotFoundError, version
 import os
 from typing import Optional
 import logging
@@ -19,6 +20,17 @@ VALID_TRANSPORTS = frozenset({"stdio", "streamable-http"})
 
 # Hosts that keep an HTTP deployment on the local machine only.
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _package_version() -> str:
+    """The installed package's version; pyproject.toml is its only source."""
+    try:
+        return version("patent-mcp-server")
+    except PackageNotFoundError:
+        return "0.0.0"
+
+
+PACKAGE_VERSION = _package_version()
 
 
 class Config:
@@ -81,7 +93,7 @@ class Config:
     MCP_AUTH_TOKEN: Optional[str] = os.getenv("MCP_AUTH_TOKEN") or None
 
     # HTTP Settings
-    USER_AGENT: str = os.getenv("USER_AGENT", "patent-mcp-server/1.10.6")
+    USER_AGENT: str = os.getenv("USER_AGENT", f"patent-mcp-server/{PACKAGE_VERSION}")
     REQUEST_TIMEOUT: float = float(os.getenv("REQUEST_TIMEOUT", "30.0"))
 
     # Rate Limiting & Retry
