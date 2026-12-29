@@ -5,8 +5,10 @@ Resources provide read-only access to static or semi-static data that
 can be referenced by Claude without triggering tool calls.
 """
 
+from typing import Any, Dict
+
 # CPC Classification data - main sections
-CPC_SECTIONS = {
+CPC_SECTIONS: Dict[str, Dict[str, Any]] = {
     "A": {
         "title": "Human Necessities",
         "description": "Agriculture, foodstuffs, personal/domestic articles, health, amusement",

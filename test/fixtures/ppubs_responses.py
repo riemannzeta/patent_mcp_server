@@ -1,4 +1,6 @@
 """Mock responses for ppubs.uspto.gov API."""
+
+from typing import Any, Dict
 import base64
 
 # Mock Session Response
@@ -23,7 +25,7 @@ MOCK_COUNTS_RESPONSE = {
 }
 
 # Mock Patent Search Response
-MOCK_SEARCH_RESPONSE = {
+MOCK_SEARCH_RESPONSE: Dict[str, Any] = {
     "numFound": 1,
     "start": 0,
     "docs": [

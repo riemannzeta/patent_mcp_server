@@ -48,16 +48,16 @@ uv run pytest
 
 If tests fail, fix them before committing. Do not skip or delete failing tests unless the functionality has been intentionally removed.
 
-`.github/workflows/tests.yml` runs the same suite on every push to `main` and every pull request, across Python 3.11–3.14, plus `ruff` lint and `pip-audit`. Integration tests stay deselected there, so CI needs no API keys and no network access to USPTO. Workflow steps name each action by commit SHA with the version in a trailing comment (`@<sha> # v7`); keep new steps that way so Dependabot can update them.
+`.github/workflows/tests.yml` runs the same suite on every push to `main` and every pull request, across Python 3.11–3.14, plus `ruff` lint, `ty` type check (`uv run ty check`, against Python 3.11 from `requires-python`) and `pip-audit`. Fix new ty findings rather than silencing them; an ignore needs a rule name and a reason (`# ty: ignore[rule]  # why`). Integration tests stay deselected there, so CI needs no API keys and no network access to USPTO. Workflow steps name each action by commit SHA with the version in a trailing comment (`@<sha> # v7`); keep new steps that way so Dependabot can update them.
 
 ### Release Workflow
 
-When publishing a new version:
+When publishing a new version (maintainer only: contributor PRs, including agent-authored ones, leave the version, `uv.lock` and the README version history alone, and `.github/scripts/check_release_files.py` fails them in CI otherwise, so open PRs don't conflict over the same lines):
 
 1. Run full test suite: `uv run pytest`
-2. Bump version in `pyproject.toml` AND `config.py` (USER_AGENT string), and add the version history entry to README.md
+2. Bump `version` in `pyproject.toml` (its only source: `config.py` reads it from the installed package for `USER_AGENT`), run `uv lock`, and add the version history entry to README.md. Write it from the merged PRs, which `gh api repos/riemannzeta/patent_mcp_server/releases/generate-notes -f tag_name=vX.Y.Z -f target_commitish=main --jq .body` lists without creating a release
 3. Merge to `main` through a PR
-4. Run the **Publish to PyPI** workflow (`.github/workflows/publish.yml`) on `main`: from the Actions tab, or with the GitHub MCP `actions_run_trigger` tool from a Claude Code session. It checks that the two version strings agree and that PyPI doesn't already have the version, runs the tests, builds, uploads through PyPI trusted publishing (OIDC; no token anywhere), then tags `vX.Y.Z` and creates the GitHub release with the built files. If the `pypi` environment has a required reviewer, the upload waits for their approval.
+4. Run the **Publish to PyPI** workflow (`.github/workflows/publish.yml`) on `main`: from the Actions tab, or with the GitHub MCP `actions_run_trigger` tool from a Claude Code session. It checks that PyPI doesn't already have the version, runs the tests, builds, uploads through PyPI trusted publishing (OIDC; no token anywhere), then tags `vX.Y.Z` and creates the GitHub release with the built files. If the `pypi` environment has a required reviewer, the upload waits for their approval.
 
 Local `twine upload` still works as a fallback for whoever holds a PyPI token; never put a token in the repo or a session.
 
@@ -80,7 +80,7 @@ When a USPTO API is shut down, follow the established pattern (see PR #14 and th
 5. **Annotate config** — add `# Legacy` comments, remove/downgrade API key warnings in `validate()`
 6. **Add unavailability tests** in `test/unit/test_unavailable_tools.py` — both individual tests and entries in the parametrized `TestUnavailableToolErrorStructure`
 7. **Skip integration tests** — add `@pytest.mark.skip(reason="...")` to affected integration tests
-8. **Bump version** — minor version bump in `pyproject.toml` and `config.py` USER_AGENT
+8. **Bump version** — minor version bump in `pyproject.toml`, in the release PR (see Release Workflow), not in the PR that makes the change
 
 ### Test Organization
 
@@ -204,4 +204,4 @@ See `config.py` for all options.
 4. Follow async patterns
 5. Don't introduce new dependencies without good reason
 6. When updating README.md, keep version history and tool counts current
-7. Update both `pyproject.toml` version AND `config.py` USER_AGENT on version bumps
+7. Leave the version alone outside a release PR; `pyproject.toml` is the only place it is written

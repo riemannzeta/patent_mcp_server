@@ -7,6 +7,7 @@ builds and the results it returns.
 """
 
 import copy
+from typing import Any, Dict, List
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -409,7 +410,7 @@ async def test_citations_need_a_filter():
 @pytest.mark.unit
 def test_grouping_keeps_document_row_and_missing_ids_separate():
     """Fallback keys must not merge unrelated actions or lose page offsets."""
-    rows = [
+    rows: List[Dict[str, Any]] = [
         {"obsoleteDocumentIdentifier": "1"},
         {},
         {"id": "1"},

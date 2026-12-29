@@ -1,16 +1,20 @@
 """Unit tests for security, reliability, and lifecycle hardening."""
 
+import asyncio
 import base64
 import io
+import json
 import logging
 import tarfile
+import tomllib
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
 
 from patent_mcp_server import patents
-from patent_mcp_server.config import config
+from patent_mcp_server.config import PACKAGE_VERSION, config
 from patent_mcp_server.constants import PrintStatus, TrademarkDefaults
 from patent_mcp_server.uspto.api_uspto_gov import ApiUsptoClient
 from patent_mcp_server.uspto.office_action_client import OfficeActionClient, REJECTIONS
@@ -478,6 +482,15 @@ async def test_http_bearer_token_auth_rejects_missing_or_wrong_token():
 
 
 @pytest.mark.unit
+def test_version_comes_from_pyproject():
+    """pyproject.toml is the only place the version is written."""
+    pyproject = Path(__file__).parents[2] / "pyproject.toml"
+    expected = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+    assert PACKAGE_VERSION == expected
+    assert patents._SERVER_VERSION == expected
+
+
+@pytest.mark.unit
 @pytest.mark.asyncio
 async def test_check_api_status_normalized_and_live_probes():
     static = await patents.check_api_status()
@@ -492,6 +505,25 @@ async def test_check_api_status_normalized_and_live_probes():
     assert probe.await_count == 7
     for name in ("odp", "ppubs", "cpc_scheme", "ptab", "tsdr", "tmsearch", "tm_assignments"):
         assert live["sources"][name]["live_check"] == {"ok": True, "detail": "ok"}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_check_api_status_live_probe_cancelled_is_reported():
+    """gather(return_exceptions=True) hands back a CancelledError, which is a
+    BaseException and not an Exception; it must be reported, not stored raw."""
+    async def probe(name):
+        if name == "tsdr":
+            raise asyncio.CancelledError("probe cancelled")
+        return {"ok": True, "detail": "ok"}
+
+    with patch.object(patents, "_probe_source", side_effect=probe):
+        live = await patents.check_api_status(live=True)
+
+    assert live["sources"]["tsdr"]["live_check"]["ok"] is False
+    assert live["sources"]["tsdr"]["live_check"]["detail"]
+    assert live["sources"]["odp"]["live_check"] == {"ok": True, "detail": "ok"}
+    json.dumps(live)
 
 
 @pytest.mark.unit
