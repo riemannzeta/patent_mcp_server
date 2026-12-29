@@ -470,7 +470,11 @@ Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribut
 
 ## Version History
 
-### v1.10.5 (Current)
+### v1.10.6 (Current)
+
+- Keep office action search results when the optional index freshness lookup returns an invalid calendar date. Omit the unavailable freshness metadata.
+
+### v1.10.5
 - Keep unrelated office actions separate when a fallback row ID or position matches a document identifier.
 
 ### v1.10.4

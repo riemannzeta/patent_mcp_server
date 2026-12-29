@@ -400,6 +400,16 @@ async def test_data_through_failure_is_none(real_freshness):
 
 
 @pytest.mark.unit
+async def test_invalid_index_date_preserves_search_results(real_freshness):
+    latest = {"count": 1, "officeActionDataBag": [{"submissionDate": "2026-02-30"}]}
+    with patch(MAKE_REQUEST, new=_mock(OFFICE_ACTION_SEARCH_RESPONSE, latest)):
+        result = await odp_search_office_actions(art_unit="3689")
+    assert result["results"]
+    assert "data_through" not in result["metadata"]
+    assert "stale_data_warning" not in result["metadata"]
+
+
+@pytest.mark.unit
 async def test_office_actions_report_stale_index(real_freshness):
     mock = _mock(OFFICE_ACTION_SEARCH_RESPONSE, LATEST_RESPONSE)
     with patch(MAKE_REQUEST, new=mock), \
