@@ -470,7 +470,15 @@ Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribut
 
 ## Version History
 
-### v1.10.5 (Current)
+### v1.11.0 (Current)
+- **Trademark document lists**: `tsdr_list_trademark_documents` now accepts `offset` and `limit`. When the token budget cuts a list short, pass the returned `offset + count` as the next `offset` to get the remaining documents. (#84, @loaff123)
+- **Office action search**: `odp_search_office_actions` keeps its results when USPTO's index reports an invalid calendar date; only the freshness metadata is left out. (#85, @hwangt17)
+- **Unexpected ODP responses**: a JSON body that is not an object now returns a `PARSE_ERROR` instead of raising inside the tool. (#86)
+- **`check_api_status(live=True)`**: a cancelled probe is reported as a failed check instead of putting an exception object in the response. (#86)
+- **User agent**: the default `USER_AGENT` takes its version from the installed package. If your `.env` sets `USER_AGENT` to an old version, remove that line. (#87)
+- **Development**: CI type-checks with `ty`, and contributor PRs no longer bump the version. (#86, #87)
+
+### v1.10.5
 - Keep unrelated office actions separate when a fallback row ID or position matches a document identifier.
 
 ### v1.10.4
