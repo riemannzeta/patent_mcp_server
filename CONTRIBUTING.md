@@ -36,7 +36,7 @@ Before opening a PR:
 1. **All tests pass** — `uv run pytest` must be green. No skipping tests to make a PR mergeable.
 2. **New behavior has new tests** — unit tests live under `test/unit/` and mock the network. Integration tests live in `test/test_tools.py`, `test/test_ptab_integration.py` and `test/test_trademark_integration.py` and run against the live USPTO APIs.
 3. **Docstrings updated** — especially the `USE THIS TOOL WHEN:` and `Args:` sections, since these are surfaced to MCP clients and LLMs.
-4. **Leave the version alone** — don't change `version` in `pyproject.toml`, `USER_AGENT` in `src/patent_mcp_server/config.py`, the project's version in `uv.lock`, or the **Version History** in `README.md`. Every PR that bumps the version edits the same lines, so any two open PRs conflict. The maintainer bumps the version once per release and writes the version history entry from the merged PRs. If your change is user-visible, say so in one sentence in the PR description; that sentence becomes the release note.
+4. **Leave the version alone** — don't change `version` in `pyproject.toml`, the project's version in `uv.lock`, or the **Version History** in `README.md`. CI fails a PR that does. Every PR that bumps the version edits the same lines, so any two open PRs conflict. The maintainer bumps the version once per release and writes the version history entry from the merged PRs. If your change is user-visible, say so in one sentence in the PR description; that sentence becomes the release note.
 5. **Touched a decommissioned API?** Follow the seven-step pattern documented in [`CLAUDE.md`](CLAUDE.md) → "Handling Decommissioned APIs."
 
 PR conventions:

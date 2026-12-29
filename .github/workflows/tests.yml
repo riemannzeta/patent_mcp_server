@@ -47,6 +47,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2  # the PR merge commit and its parents, for the next step
+
+      # The maintainer bumps the version at release; see CONTRIBUTING.md.
+      - name: Version left to the release
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != github.repository_owner
+        run: python3 .github/scripts/check_release_files.py HEAD^1 HEAD
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
