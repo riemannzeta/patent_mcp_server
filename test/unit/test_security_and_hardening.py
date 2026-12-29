@@ -6,13 +6,15 @@ import io
 import json
 import logging
 import tarfile
+import tomllib
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
 
 from patent_mcp_server import patents
-from patent_mcp_server.config import config
+from patent_mcp_server.config import PACKAGE_VERSION, config
 from patent_mcp_server.constants import PrintStatus, TrademarkDefaults
 from patent_mcp_server.uspto.api_uspto_gov import ApiUsptoClient
 from patent_mcp_server.uspto.office_action_client import OfficeActionClient, REJECTIONS
@@ -477,6 +479,15 @@ async def test_http_bearer_token_auth_rejects_missing_or_wrong_token():
                 assert r_ok.status_code == 200
     finally:
         patents.configure_http_auth(config.MCP_AUTH_TOKEN)
+
+
+@pytest.mark.unit
+def test_version_comes_from_pyproject():
+    """pyproject.toml is the only place the version is written."""
+    pyproject = Path(__file__).parents[2] / "pyproject.toml"
+    expected = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+    assert PACKAGE_VERSION == expected
+    assert patents._SERVER_VERSION == expected
 
 
 @pytest.mark.unit
