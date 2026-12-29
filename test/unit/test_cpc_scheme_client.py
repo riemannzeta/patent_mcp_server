@@ -48,6 +48,7 @@ async def cpc_client():
 ])
 def test_normalize_cpc_symbol(raw, symbol, display, group):
     parts = normalize_cpc_symbol(raw)
+    assert parts is not None
     assert parts["symbol"] == symbol
     assert parts["display"] == display
     assert parts["group"] == group

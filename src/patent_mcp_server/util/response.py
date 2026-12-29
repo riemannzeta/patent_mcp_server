@@ -714,7 +714,7 @@ def group_rejection_rows_with_starts(
         if action is None:
             starts.append(index)
             art_unit = row.get("groupArtUnitNumber")
-            action = actions[key] = {
+            actions[key] = {
                 "document_id": row.get("obsoleteDocumentIdentifier"),
                 "app_num": row.get("patentApplicationNumber"),
                 "document_code": row.get("legacyDocumentCodeIdentifier"),
@@ -725,6 +725,7 @@ def group_rejection_rows_with_starts(
                 "claims": {},
                 "claim_groups": [],
             }
+            action = actions[key]
         for name, flag in _REJECTION_STATUTES:
             if row.get(flag) in (1, True, "1") and name not in action["statutes"]:
                 action["statutes"].append(name)

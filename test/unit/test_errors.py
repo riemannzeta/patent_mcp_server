@@ -267,15 +267,9 @@ def test_is_error_missing_error_key():
 
 @pytest.mark.unit
 def test_is_error_none():
-    """Test is_error with None - should handle gracefully."""
-    # is_error expects a dict, so None will raise AttributeError
-    # This test verifies the behavior (or that it needs handling)
-    try:
-        result = is_error(None)
-        assert result is False
-    except (AttributeError, TypeError):
-        # This is expected - None doesn't have .get() method
-        pass
+    """is_error treats None and other non-dict values as not an error."""
+    assert is_error(None) is False
+    assert is_error([{"error": True}]) is False
 
 
 @pytest.mark.unit

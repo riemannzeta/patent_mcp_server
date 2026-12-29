@@ -373,6 +373,7 @@ def test_staleness_quiet_within_threshold():
 @pytest.mark.unit
 def test_staleness_warns_past_threshold():
     warning = _office_action_staleness("2026-10-09", today=date(2026, 12, 21))
+    assert warning is not None
     assert "2026-10-09" in warning
     assert "73 days" in warning
     assert "odp_get_documents" in warning

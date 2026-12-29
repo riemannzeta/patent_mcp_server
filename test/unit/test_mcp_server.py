@@ -198,6 +198,7 @@ def test_legacy_tool_registers_when_enabled(monkeypatch):
     try:
         registered = patents.mcp._tool_manager.get_tool("legacy_probe_tool")
         assert registered is not None
+        assert registered.annotations is not None
         assert registered.annotations.read_only_hint is True
     finally:
         patents.mcp._tool_manager._tools.pop("legacy_probe_tool", None)

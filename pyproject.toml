@@ -66,6 +66,7 @@ dev = [
     "pytest-asyncio>=1.0.0",
     "pytest-cov>=7.0.0",
     "ruff>=0.14.0",
+    "ty>=1.5,<1.6",           # one minor at a time: new minors can promote rules; Dependabot proposes the next
     "twine>=6.2.0",
     "urllib3>=2.7.0",         # Dependabot #18 (decompression-bomb), #19 (cross-origin header leak) fix
 ]
